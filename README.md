@@ -1,8 +1,8 @@
 # Encargo
 
-MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: **fundación técnica**.
-Todavía no hay lógica de negocio; la web solo comprueba que llega a la API y que la API llega a
-PostgreSQL.
+MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: **contratos y reglas
+del pedido** en [`packages/shared`](packages/shared/README.md). La API y la web todavía no los usan:
+la web solo comprueba que llega a la API y que la API llega a PostgreSQL.
 
 ## Requisitos
 
@@ -77,7 +77,7 @@ Todos escuchan solo en `127.0.0.1` y se cambian en `.env`.
 ```text
 apps/api         Express: GET /api/health
 apps/web         React + Vite
-packages/shared  Contratos Zod usados por la API y la web
+packages/shared  Contratos Zod y reglas del pedido
 e2e              Playwright
 compose.yaml     PostgreSQL 18
 ```
