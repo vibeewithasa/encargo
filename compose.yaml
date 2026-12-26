@@ -1,0 +1,23 @@
+name: encargo
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Copia .env.example a .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copia .env.example a .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Copia .env.example a .env}
+    ports:
+      - '127.0.0.1:${DB_PORT:-5434}:5432'
+    volumes:
+      # Desde PostgreSQL 18 el volumen se monta aquí, no en .../data.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Por TCP: durante la inicialización el servidor temporal solo escucha en el socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

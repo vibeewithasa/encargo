@@ -1,0 +1,30 @@
+{
+  "name": "encargo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": "24.24.0",
+    "pnpm": "11.29.1"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "dev": "corepack pnpm db:up && corepack pnpm --parallel --filter \"./apps/*\" run dev",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.json && corepack pnpm -r run typecheck",
+    "test": "vitest run",
+    "build": "corepack pnpm -r run build",
+    "verify": "corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build",
+    "e2e": "corepack pnpm db:up && corepack pnpm --filter @encargo/e2e run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}
