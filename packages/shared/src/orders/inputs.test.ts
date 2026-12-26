@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import * as inputs from './inputs.ts';
+
+const { createOrderSchema, itemOperationSchema, statusChangeSchema, updateItemSchema } = inputs;
+import { orderInput, shampoo } from './test-support.ts';
+
+const parse = (overrides: Record<string, unknown> = {}) =>
+  createOrderSchema.safeParse({ ...orderInput, ...overrides });
+
+const errorPaths = (result: ReturnType<typeof parse>) =>
+  result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
+
+describe('createOrderSchema', () => {
+  it.each(['6670000000', '667 000 0000', '(667) 000-0000', '+52 667.000.0000', '+526670000000'])(
+    'normaliza el teléfono %s',
+    (customerPhone) => {
+      expect(parse({ customerPhone }).data?.customerPhone).toBe('6670000000');
+    },
+  );
+
+  it.each(['', '667000000', '66700000000', '+1 667 000 0000', '667000000a'])(
+    'rechaza el teléfono "%s"',
+    (customerPhone) => {
+      expect(errorPaths(parse({ customerPhone }))).toEqual(['customerPhone']);
+    },
+  );
+
+  it('informa a la vez los obligatorios, con mensajes en español', () => {
+    const result = parse({ customerName: '  ', customerPhone: '1', deliveryAddress: ' ' });
+    expect(errorPaths(result)).toEqual(['customerName', 'customerPhone', 'deliveryAddress']);
+    expect(result.error?.issues[0]?.message).toBe('El nombre del cliente es obligatorio.');
+  });
+
+  it('solo exige dirección para el reparto local', () => {
+    expect(errorPaths(parse({ deliveryAddress: null }))).toEqual(['deliveryAddress']);
+    expect(parse({ fulfillmentMode: 'store_pickup', deliveryAddress: null }).success).toBe(true);
+  });
+
+  it('normaliza las notas vacías a null', () => {
+    expect(parse({ notes: '   ' }).data?.notes).toBeNull();
+  });
+
+  it('exige al menos un producto', () => {
+    expect(errorPaths(parse({ items: [] }))).toEqual(['items']);
+  });
+
+  it.each([
+    ['requestedQuantity', 0],
+    ['requestedQuantity', -1],
+    ['requestedQuantity', 1.5],
+    ['requestedQuantity', Number.NaN],
+    ['availableQuantity', -1],
+    ['availableQuantity', 6],
+    ['unitPriceCents', -1],
+    ['unitPriceCents', 99.5],
+  ])('rechaza %s = %s', (field, value) => {
+    expect(errorPaths(parse({ items: [{ ...shampoo, [field]: value }] }))).toContain(
+      `items.0.${field}`,
+    );
+  });
+
+  it('distingue precio desconocido de precio cero', () => {
+    const price = (unitPriceCents: number | null) =>
+      parse({ items: [{ ...shampoo, unitPriceCents }] }).data?.items[0]?.unitPriceCents;
+    expect(price(null)).toBeNull();
+    expect(price(0)).toBe(0);
+  });
+
+  it('no admite cantidades de seguimiento enviadas por el cliente', () => {
+    expect(parse({ items: [{ ...shampoo, rejectedQuantity: 1 }] }).success).toBe(false);
+    expect(
+      updateItemSchema.safeParse({
+        itemId: '00000000-0000-4000-8000-000000000001',
+        name: 'Champú ficticio',
+        requestedQuantity: 1,
+        unitPriceCents: null,
+        expectedArrivalDate: null,
+        pendingQuantity: 0,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('esquemas de operaciones', () => {
+  it('exige una cantidad positiva en las operaciones', () => {
+    const operation = { type: 'accept_wait', itemId: '00000000-0000-4000-8000-000000000001' };
+    expect(itemOperationSchema.safeParse({ ...operation, quantity: 1 }).success).toBe(true);
+    expect(itemOperationSchema.safeParse({ ...operation, quantity: 0 }).success).toBe(false);
+  });
+
+  it.each(['pending', 'to_order', 'partially_delivered', 'delivered'])(
+    'no permite asignar a mano el estado %s',
+    (status) => {
+      expect(statusChangeSchema.safeParse({ status }).success).toBe(false);
+    },
+  );
+});
+
+describe('mensajes de validación', () => {
+  const schemas = Object.entries(inputs).filter(([name]) => name.endsWith('Schema'));
+
+  it.each(schemas)('%s responde en español ante datos mal formados', (_name, schema) => {
+    if (!('safeParse' in schema)) throw new Error('No es un esquema');
+    for (const value of [null, {}, { extra: true }]) {
+      const messages = schema.safeParse(value).error?.issues.map((issue) => issue.message) ?? [];
+      expect(messages.length).toBeGreaterThan(0);
+      for (const message of messages) expect(message).not.toMatch(/invalid|unrecognized|expected/i);
+    }
+  });
+});
