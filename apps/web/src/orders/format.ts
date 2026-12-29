@@ -17,6 +17,27 @@ const units = (quantity: number) => `${quantity} ${quantity === 1 ? 'unidad' : '
 /** Una fecha sin hora (`AAAA-MM-DD`) es un día del calendario: no se mueve con la zona horaria. */
 export const formatDate = (date: string) => calendarDay.format(new Date(date));
 
+/** El día de hoy en la zona de quien mira, como `AAAA-MM-DD`. */
+export function localDate(now = new Date()) {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * Aviso de pantalla, no una regla del pedido: la fecha estimada ya pasó y todavía hay unidades sin
+ * llegar (por confirmar o encargadas).
+ */
+export const isOverdue = (
+  item: Pick<
+    OrderView['items'][number],
+    'expectedArrivalDate' | 'pendingQuantity' | 'orderedQuantity'
+  >,
+  today: string,
+) =>
+  item.expectedArrivalDate !== null &&
+  item.expectedArrivalDate < today &&
+  item.pendingQuantity + item.orderedQuantity > 0;
+
 /** Lo que hace falta para resumir importes: sirve igual un pedido guardado que uno sin guardar. */
 export interface ProductAmounts {
   items: readonly Pick<OrderView['items'][number], 'confirmedQuantity' | 'pendingQuantity'>[];

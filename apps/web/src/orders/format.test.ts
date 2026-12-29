@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatDate,
   formatPhone,
+  isOverdue,
+  localDate,
   previewItems,
   summarizeProducts,
   summarizeShipping,
@@ -142,5 +144,24 @@ describe('datos de la fila', () => {
 
   it('agrupa el teléfono', () => {
     expect(formatPhone('6670000000')).toBe('667 000 0000');
+  });
+});
+
+describe('fecha estimada vencida', () => {
+  const line = { expectedArrivalDate: null, pendingQuantity: 1, orderedQuantity: 0 };
+  const dated = { ...line, expectedArrivalDate: '2026-03-10' };
+
+  it('solo avisa si la fecha pasó y algo sigue sin llegar', () => {
+    expect(isOverdue(dated, '2026-03-11')).toBe(true);
+    expect(isOverdue(dated, '2026-03-10')).toBe(false);
+    expect(isOverdue({ ...dated, pendingQuantity: 0 }, '2026-03-11')).toBe(false);
+    expect(isOverdue({ ...dated, pendingQuantity: 0, orderedQuantity: 1 }, '2026-03-11')).toBe(
+      true,
+    );
+    expect(isOverdue(line, '2026-03-11')).toBe(false);
+  });
+
+  it('compara con el día local, sin pasar por UTC', () => {
+    expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
   });
 });

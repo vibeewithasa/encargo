@@ -73,10 +73,10 @@ export const emptyOrder = (): OrderValues => ({
 });
 
 /** `NaN` para lo que no es un número: el esquema lo rechaza con su propio mensaje. */
-const toNumber = (text: string) => (/^\s*-?\d+(\.\d+)?\s*$/.test(text) ? Number(text) : NaN);
+export const toNumber = (text: string) => (/^\s*-?\d+(\.\d+)?\s*$/.test(text) ? Number(text) : NaN);
 
 /** Con más de dos decimales queda un número no entero, que el esquema también rechaza. */
-function toCents(pesos: string) {
+export function toCents(pesos: string) {
   const cents = toNumber(pesos) * 100;
   return Math.abs(cents - Math.round(cents)) < 1e-6 ? Math.round(cents) : cents;
 }
@@ -141,14 +141,14 @@ export const toGeneralValues = (order: OrderView): GeneralValues => ({
  * cada producto (`items.N.name`), es un campo del formulario. Si alguna deja de serlo, esto no
  * compila y el error la nombra.
  */
-type NoMissingPaths<Missing extends never> = Missing;
+export type NoMissingPaths<Missing extends never> = Missing;
 export type UnmatchedPaths = [
   NoMissingPaths<Exclude<Path<z.input<typeof createOrderSchema>>, Path<OrderValues>>>,
   NoMissingPaths<Exclude<Path<z.input<typeof updateOrderSchema>>, Path<GeneralValues>>>,
 ];
 
 /** El formulario se valida con el mismo esquema que la API, sobre lo mismo que se le enviará. */
-function resolverFor<Values extends FieldValues, Input extends FieldValues, Output>(
+export function resolverFor<Values extends FieldValues, Input extends FieldValues, Output>(
   schema: z.ZodType<Output, Input>,
   toInput: (values: Values) => Input,
 ): Resolver<Values, unknown, Output> {
