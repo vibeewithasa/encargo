@@ -5,3 +5,7 @@ packages:
 
 engineStrict: true
 saveExact: true
+
+# drizzle-kit trae esbuild; su binario llega como paquete opcional, sin script de instalación.
+allowBuilds:
+  esbuild: false
