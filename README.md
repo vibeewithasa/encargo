@@ -62,8 +62,8 @@ borra al terminar; la de desarrollo no se toca. Sin PostgreSQL, falla. `verify` 
 no exige Docker.
 
 `e2e` arranca sus propios servidores, así que `dev` debe estar detenido. La API trabaja sobre una
-base `encargo_test_e2e_*` que se crea para la ejecución y se borra al terminar. La primera vez
-necesita Chromium:
+base `encargo_test_e2e_*` que crea y borra el mismo proceso que la sirve: no recibe de fuera el
+nombre de ninguna base. La primera vez necesita Chromium:
 
 ```powershell
 corepack pnpm --filter @encargo/e2e exec playwright install chromium
@@ -85,6 +85,24 @@ después de dejar de escribir, o con Intro: empezarla o borrarla crea una entrad
 afinarla reemplaza la actual.
 
 El tema sigue al sistema hasta que se elige Claro u Oscuro; la elección se guarda en el navegador.
+
+### Esperas y errores
+
+- Sin datos de la consulta actual se muestran huecos con la forma de la tabla o de las tarjetas,
+  según el ancho. No hay duración mínima.
+- Al cambiar un filtro no se enseñan los pedidos anteriores como si fueran el resultado.
+- Al refrescar una consulta que ya tiene datos, estos se quedan y aparece «Actualizando…». Si el
+  refresco falla, se avisa y se puede reintentar sin perderlos.
+
+### Movimiento
+
+Las duraciones (120, 160 y 200 ms) y la curva están en `apps/web/src/index.css`. Para que lo que
+venga (diálogos, formularios, secciones desplegables) se mueva igual:
+
+- `motion-enter` para lo que aparece y `motion-fade` para lo que sustituye a otra cosa en su sitio.
+  Se vuelve a animar solo al montar, así que la `key` se pone donde cambia el contenido.
+- Se transicionan propiedades concretas, nunca `all`, y nada espera a que termine una animación.
+- Con `prefers-reduced-motion` las animaciones y transiciones quedan anuladas.
 
 ## API
 
