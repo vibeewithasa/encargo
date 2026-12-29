@@ -9,3 +9,6 @@ playwright-report/
 .env
 .env.*
 !.env.example
+
+# Capturas y guiones temporales de revisión
+artifacts/
