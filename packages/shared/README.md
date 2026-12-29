@@ -1,7 +1,8 @@
 # @encargo/shared
 
-Contratos Zod y reglas del pedido, para que la API y los formularios validen igual. Hoy los usan sus
-pruebas y la persistencia de `apps/api` (la web, solo el contrato de `/api/health`).
+Contratos Zod y reglas del pedido, para que la API y los formularios validen igual. Hoy los usa
+`apps/api` (la web, solo el contrato de `/api/health`). Las acciones, el listado y los errores de la
+API están en `src/orders/api.ts`.
 
 ## Dos niveles de validación
 
@@ -101,7 +102,6 @@ Los totales no tienen ese tope. `knownSubtotalCents` (productos) y `knownShippin
 (envíos de entregas completadas) van por separado, y los envíos sin importe se cuentan en
 `unknownShippingCount`. El máximo posible sigue siendo un entero seguro.
 
-## Pendiente para la API y los formularios
+## Pendiente para los formularios
 
-- Validar cada entrada con su esquema antes de pasarla a la operación.
 - Los formularios tendrán que convertir un número o una fecha vacíos a `null`.

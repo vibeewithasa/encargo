@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { orderListQuerySchema } from './api.ts';
 import { MAX_AMOUNT_CENTS, MAX_ITEMS, MAX_QUANTITY } from './catalog.ts';
+import { phoneSearchDigits } from './fields.ts';
 import * as inputs from './inputs.ts';
 import { orderInput, shampoo } from './test-support.ts';
 
@@ -154,5 +156,40 @@ describe('mensajes de validación', () => {
       expect(messages.length).toBeGreaterThan(0);
       for (const message of messages) expect(message).not.toMatch(/invalid|unrecognized|expected/i);
     }
+  });
+});
+
+describe('carácter NUL', () => {
+  const message = 'El texto contiene un carácter no permitido (NUL).';
+
+  it.each([
+    ['customerName', { customerName: 'Ana\0' }],
+    ['deliveryAddress', { deliveryAddress: 'Calle\0 1' }],
+    ['notes', { notes: '\0' }],
+    ['items.0.name', { items: [{ ...shampoo, name: 'Champú\0' }] }],
+  ])('se rechaza en %s con un mensaje claro', (path, overrides) => {
+    const result = parse(overrides);
+    expect(errorPaths(result)).toEqual([path]);
+    expect(result.error?.issues[0]?.message).toBe(message);
+  });
+
+  it('se rechaza en el teléfono y en la búsqueda', () => {
+    expect(errorPaths(parse({ customerPhone: '667000\x00000' }))).toEqual(['customerPhone']);
+    expect(orderListQuerySchema.safeParse({ q: 'a\0' }).error?.issues[0]?.message).toBe(message);
+  });
+});
+
+describe('phoneSearchDigits', () => {
+  it.each([
+    ['+52 667 000 0000', '6670000000'],
+    ['+52 1 (667) 000-0000', '6670000000'],
+    ['+52 667 000', '667000'],
+    ['000.0000', '0000000'],
+  ])('reduce "%s" a %s', (search, digits) => {
+    expect(phoneSearchDigits(search)).toBe(digits);
+  });
+
+  it.each(['', '+52', '66', 'Tinte 100', '+1 667'])('ignora "%s"', (search) => {
+    expect(phoneSearchDigits(search)).toBeNull();
   });
 });

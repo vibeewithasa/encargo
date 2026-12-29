@@ -67,3 +67,8 @@ export const MAX_AMOUNT_CENTS = 100_000_000;
 export const MAX_ITEMS = 100;
 export const MAX_NAME_LENGTH = 120;
 export const MAX_TEXT_LENGTH = 500;
+
+/** Pedidos por página del listado. */
+export const PAGE_SIZE = 10;
+/** Cota de la página pedida, para que el desplazamiento nunca desborde la consulta. */
+export const MAX_PAGE = 1_000_000;

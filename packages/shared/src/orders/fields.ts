@@ -15,6 +15,10 @@ export const objectError = {
   error: 'Los datos no son válidos o incluyen campos no permitidos.',
 };
 
+/** PostgreSQL no admite el carácter NUL en un texto: se rechaza antes de llegar a la base. */
+export const withoutNul = (value: string) => !value.includes('\0');
+export const nulError = { error: 'El texto contiene un carácter no permitido (NUL).' };
+
 export const idSchema = z.uuid({ error: 'El identificador no es válido.' });
 
 function quantityFrom(minimum: number, tooSmall: string) {
@@ -42,7 +46,8 @@ function requiredText(required: string, maximum: number) {
     .string({ error: required })
     .trim()
     .min(1, { error: required })
-    .max(maximum, { error: `Usa como máximo ${maximum} caracteres.` });
+    .max(maximum, { error: `Usa como máximo ${maximum} caracteres.` })
+    .refine(withoutNul, nulError);
 }
 
 export const customerNameSchema = requiredText(
@@ -59,8 +64,21 @@ export const optionalTextSchema = z
   .string({ error: 'El valor debe ser texto.' })
   .trim()
   .max(MAX_TEXT_LENGTH, { error: `Usa como máximo ${MAX_TEXT_LENGTH} caracteres.` })
+  .refine(withoutNul, nulError)
   .transform((value) => (value === '' ? null : value))
   .nullable();
+
+const stripPhoneSeparators = (value: string) => value.replace(/[\s().-]/g, '');
+
+/**
+ * Dígitos a buscar dentro de los teléfonos guardados, o `null` si el texto no parece parte de uno.
+ * Admite fragmentos; `+52` y `+52 1` se descartan porque ningún número nacional empieza por 1.
+ * Con menos de 3 dígitos coincidiría casi cualquier teléfono.
+ */
+export function phoneSearchDigits(search: string): string | null {
+  const digits = stripPhoneSeparators(search).replace(/^\+521?/, '');
+  return /^\d{3,}$/.test(digits) ? digits : null;
+}
 
 /**
  * Teléfono mexicano: se guardan los 10 dígitos nacionales, así `+52` y el antiguo `+52 1` dan la
@@ -69,7 +87,7 @@ export const optionalTextSchema = z
  */
 export const phoneSchema = z
   .string({ error: 'El teléfono es obligatorio.' })
-  .overwrite((value) => value.replace(/[\s().-]/g, '').replace(/^\+521?(?=\d{10}$)/, ''))
+  .overwrite((value) => stripPhoneSeparators(value).replace(/^\+521?(?=\d{10}$)/, ''))
   .regex(/^[2-9]\d{9}$/, { error: 'Escribe un teléfono mexicano de 10 dígitos (admite +52).' });
 
 export const fulfillmentModeSchema = z.enum(FULFILLMENT_MODES, {
