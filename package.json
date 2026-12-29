@@ -12,14 +12,14 @@
     "db:down": "docker compose down",
     "db:generate": "corepack pnpm --filter @encargo/api run db:generate",
     "db:migrate": "corepack pnpm db:up && corepack pnpm --filter @encargo/api run db:migrate",
-    "dev": "corepack pnpm db:up && corepack pnpm --parallel --filter \"./apps/*\" run dev",
+    "dev": "corepack pnpm db:migrate && corepack pnpm --parallel --filter \"./apps/*\" run dev",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.json && corepack pnpm -r run typecheck",
     "test": "vitest run",
     "test:integration": "corepack pnpm db:up && vitest run --config vitest.integration.config.ts",
     "build": "corepack pnpm -r run build",
     "verify": "corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build",
-    "e2e": "corepack pnpm db:up && corepack pnpm --filter @encargo/e2e run test"
+    "e2e": "corepack pnpm db:migrate && corepack pnpm --filter @encargo/e2e run test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
