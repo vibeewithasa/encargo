@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createApp } from './app.ts';
 import { createDatabase } from './database.ts';
+import { createOrderRepository } from './order-repository.ts';
 
 const env = z
   .object({
@@ -10,7 +11,10 @@ const env = z
   .parse(process.env);
 
 const database = createDatabase(env.DATABASE_URL);
-const app = createApp({ pingDatabase: () => database.ping() });
+const app = createApp({
+  pingDatabase: () => database.ping(),
+  orders: createOrderRepository(database.db),
+});
 
 // Solo interfaz local: nada queda expuesto a la red.
 app.listen(env.API_PORT, '127.0.0.1', (error) => {

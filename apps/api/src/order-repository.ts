@@ -7,13 +7,16 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   createOrder,
   orderSchema,
+  PAGE_SIZE,
+  phoneSearchDigits,
   type CreateOrderInput,
   type Delivery,
   type DomainContext,
   type DomainResult,
   type Order,
+  type OrderListQuery,
 } from '@encargo/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, exists, ilike, inArray, isNull, like, or } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { deliveries, deliveryItems, orderItems, orders } from './schema.ts';
 
@@ -36,40 +39,70 @@ const deliveryRow = (delivery: Delivery) => ({
   deliveredAt: delivery.deliveredAt === null ? null : new Date(delivery.deliveredAt),
 });
 
-async function load(tx: Transaction, orderId: string, lock = false): Promise<Order | null> {
-  const query = tx.select().from(orders).where(eq(orders.id, orderId));
-  // El bloqueo va en la primera lectura: lo demás se lee ya sin escritores concurrentes.
-  const [row] = await (lock ? query.for('update') : query);
-  if (!row) return null;
+/** Completa los pedidos con sus productos y entregas, sin una consulta por pedido. */
+async function hydrate(tx: Transaction, rows: (typeof orders.$inferSelect)[]): Promise<Order[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
 
   const items = await tx
     .select()
     .from(orderItems)
-    .where(eq(orderItems.orderId, orderId))
+    .where(inArray(orderItems.orderId, ids))
     .orderBy(orderItems.seq);
   const deliveryRows = await tx
     .select()
     .from(deliveries)
-    .where(eq(deliveries.orderId, orderId))
+    .where(inArray(deliveries.orderId, ids))
     .orderBy(deliveries.seq);
-  const lines = await tx.select().from(deliveryItems).where(eq(deliveryItems.orderId, orderId));
+  const lines = await tx.select().from(deliveryItems).where(inArray(deliveryItems.orderId, ids));
 
-  return orderSchema.parse({
-    ...row,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-    items,
-    deliveries: deliveryRows.map((delivery) => ({
-      ...delivery,
-      deliveredAt: delivery.deliveredAt?.toISOString() ?? null,
-      // Las líneas salen en el orden de los productos del pedido.
-      items: items.flatMap((item) =>
-        lines
-          .filter((line) => line.deliveryId === delivery.id && line.orderItemId === item.id)
-          .map(({ orderItemId, quantity }) => ({ orderItemId, quantity })),
-      ),
-    })),
+  return rows.map((row) => {
+    const ownItems = items.filter((item) => item.orderId === row.id);
+    return orderSchema.parse({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      items: ownItems,
+      deliveries: deliveryRows
+        .filter((delivery) => delivery.orderId === row.id)
+        .map((delivery) => ({
+          ...delivery,
+          deliveredAt: delivery.deliveredAt?.toISOString() ?? null,
+          // Las líneas salen en el orden de los productos del pedido.
+          items: ownItems.flatMap((item) =>
+            lines
+              .filter((line) => line.deliveryId === delivery.id && line.orderItemId === item.id)
+              .map(({ orderItemId, quantity }) => ({ orderItemId, quantity })),
+          ),
+        })),
+    });
   });
+}
+
+async function load(tx: Transaction, orderId: string, lock = false): Promise<Order | null> {
+  const query = tx.select().from(orders).where(eq(orders.id, orderId));
+  // El bloqueo va en la primera lectura: lo demás se lee ya sin escritores concurrentes.
+  const rows = await (lock ? query.for('update') : query);
+  const [order] = await hydrate(tx, rows);
+  return order ?? null;
+}
+
+/** Nombre de cliente o de producto, o parte de un teléfono. */
+function matching(tx: Transaction, search: string) {
+  // Los comodines de LIKE que escriba el usuario se buscan como texto.
+  const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+  const digits = phoneSearchDigits(search);
+  return or(
+    ilike(orders.customerName, pattern),
+    digits === null ? undefined : like(orders.customerPhone, `%${digits}%`),
+    // `exists` y no un join: varios productos coincidentes no repiten el pedido.
+    exists(
+      tx
+        .select({ id: orderItems.id })
+        .from(orderItems)
+        .where(and(eq(orderItems.orderId, orders.id), ilike(orderItems.name, pattern))),
+    ),
+  );
 }
 
 async function insertLines(tx: Transaction, { id, orderId, items }: Delivery) {
@@ -128,6 +161,11 @@ async function save(tx: Transaction, before: Order, after: Order) {
   }
 }
 
+/** Una sola instantánea: la lectura no mezcla el antes y el después de otra escritura. */
+const snapshot = { isolationLevel: 'repeatable read', accessMode: 'read only' } as const;
+
+export type OrderRepository = ReturnType<typeof createOrderRepository>;
+
 export function createOrderRepository(db: NodePgDatabase) {
   return {
     create(input: CreateOrderInput): Promise<Order> {
@@ -140,11 +178,33 @@ export function createOrderRepository(db: NodePgDatabase) {
     },
 
     findById(orderId: string): Promise<Order | null> {
-      // Una sola instantánea: el agregado no mezcla el antes y el después de otra escritura.
-      return db.transaction((tx) => load(tx, orderId), {
-        isolationLevel: 'repeatable read',
-        accessMode: 'read only',
-      });
+      return db.transaction((tx) => load(tx, orderId), snapshot);
+    },
+
+    /** Una página del historial, de lo más reciente a lo más antiguo, y el total que coincide. */
+    list({
+      q,
+      status,
+      fulfillmentMode,
+      page,
+    }: OrderListQuery): Promise<{ orders: Order[]; total: number }> {
+      return db.transaction(async (tx) => {
+        const filters = and(
+          status && eq(orders.status, status),
+          fulfillmentMode && eq(orders.fulfillmentMode, fulfillmentMode),
+          q === undefined ? undefined : matching(tx, q),
+        );
+        const [counted] = await tx.select({ total: count() }).from(orders).where(filters);
+        const rows = await tx
+          .select()
+          .from(orders)
+          .where(filters)
+          .orderBy(desc(orders.createdAt), desc(orders.id))
+          .limit(PAGE_SIZE)
+          .offset((page - 1) * PAGE_SIZE);
+
+        return { orders: await hydrate(tx, rows), total: counted?.total ?? 0 };
+      }, snapshot);
     },
 
     /**

@@ -1,9 +1,8 @@
 /**
- * Persistencia contra PostgreSQL real. Cada ejecución crea su propia base `encargo_test_*` en el
- * servidor de `DATABASE_URL`, la migra desde cero y la borra al terminar. Datos ficticios.
+ * Persistencia contra PostgreSQL real, en una base propia que se migra desde cero y se borra al
+ * terminar. Datos ficticios.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import {
   addItem,
   applyItemOperation,
@@ -29,27 +28,16 @@ import {
 } from '@encargo/shared';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import { createDatabase, migrateDatabase } from './database.ts';
 import { createOrderRepository, type OrderOperation } from './order-repository.ts';
+import { testDatabase } from './test-database.ts';
 
-const envFile = new URL('../../../.env', import.meta.url);
-if (existsSync(envFile)) process.loadEnvFile(envFile);
-
-const developmentUrl = new URL(z.url().parse(process.env.DATABASE_URL));
-if (!['127.0.0.1', 'localhost'].includes(developmentUrl.hostname)) {
-  throw new Error('Las pruebas de integración solo se ejecutan contra el PostgreSQL local.');
-}
-const databaseName = `encargo_test_${randomUUID().slice(0, 8)}`;
-const urlFor = (name: string) => Object.assign(new URL(developmentUrl), { pathname: name }).href;
-
-const admin = new Pool({ connectionString: urlFor('postgres'), connectionTimeoutMillis: 2000 });
+const testing = testDatabase();
 /** SQL directo, para preparar bloqueos y comprobar las restricciones sin pasar por el dominio. */
-const raw = new Pool({ connectionString: urlFor(databaseName), connectionTimeoutMillis: 2000 });
-const database = createDatabase(urlFor(databaseName));
+const raw = new Pool({ connectionString: testing.url, connectionTimeoutMillis: 2000 });
+const database = createDatabase(testing.url);
 const repository = createOrderRepository(database.db);
 
-let created = false;
 let tablesBeforeMigrating: string[] = [];
 
 async function publicTables() {
@@ -60,24 +48,20 @@ async function publicTables() {
 }
 
 beforeAll(async () => {
-  await admin.query(`create database ${databaseName}`);
-  created = true;
+  await testing.create();
 
   const { rows } = await raw.query<{ name: string }>('select current_database() as name');
-  expect(rows[0]?.name).toBe(databaseName);
-  expect(databaseName).not.toBe(developmentUrl.pathname.slice(1));
-  console.log(`Base de pruebas: ${databaseName}`);
+  expect(rows[0]?.name).toBe(testing.name);
+  expect(testing.name).not.toBe(testing.developmentName);
 
   tablesBeforeMigrating = await publicTables();
-  await migrateDatabase(urlFor(databaseName));
+  await migrateDatabase(testing.url);
 });
 
 afterAll(async () => {
   await database.close();
   await raw.end();
-  // Solo se borra la base que creó esta ejecución.
-  if (created) await admin.query(`drop database ${databaseName} with (force)`);
-  await admin.end();
+  await testing.drop();
 });
 
 const product = (name: string, requested: number, available: number, price: number | null) => ({
@@ -164,7 +148,7 @@ async function rowVersion(table: 'order_items' | 'deliveries', id: string) {
 describe('migraciones', () => {
   it('crean las cuatro tablas desde una base vacía y se pueden repetir', async () => {
     expect(tablesBeforeMigrating).toEqual([]);
-    await migrateDatabase(urlFor(databaseName));
+    await migrateDatabase(testing.url);
 
     expect(await publicTables()).toEqual(['deliveries', 'delivery_items', 'order_items', 'orders']);
     const { rows } = await raw.query('select id from drizzle.__drizzle_migrations');
