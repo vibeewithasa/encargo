@@ -97,13 +97,13 @@ describe('los mensajes son los del esquema compartido', () => {
       'un precio vacío sin marcar como pendiente',
       { unitPriceCents: '' },
       'items.0.unitPriceCents',
-      'El importe debe ser un número entero de centavos.',
+      'Escribe un importe válido, sin fracciones de centavo.',
     ],
     [
       'un precio con tres decimales',
       { unitPriceCents: '1.999' },
       'items.0.unitPriceCents',
-      'El importe debe ser un número entero de centavos.',
+      'Escribe un importe válido, sin fracciones de centavo.',
     ],
     [
       'un precio negativo',
