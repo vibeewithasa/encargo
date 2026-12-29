@@ -17,7 +17,7 @@ import {
   type OrderView,
   type UpdateOrderInput,
 } from '@encargo/shared';
-import type { FieldValues, Resolver, ResolverResult } from 'react-hook-form';
+import type { FieldValues, Path, Resolver, ResolverResult } from 'react-hook-form';
 import type { z } from 'zod';
 import { formatPhone } from '../format.ts';
 
@@ -136,6 +136,17 @@ export const toGeneralValues = (order: OrderView): GeneralValues => ({
   notes: order.notes ?? '',
 });
 
+/**
+ * Solo tipos. La aserción de `resolverFor` da por hecho que cada ruta del contrato, también las de
+ * cada producto (`items.N.name`), es un campo del formulario. Si alguna deja de serlo, esto no
+ * compila y el error la nombra.
+ */
+type NoMissingPaths<Missing extends never> = Missing;
+export type UnmatchedPaths = [
+  NoMissingPaths<Exclude<Path<z.input<typeof createOrderSchema>>, Path<OrderValues>>>,
+  NoMissingPaths<Exclude<Path<z.input<typeof updateOrderSchema>>, Path<GeneralValues>>>,
+];
+
 /** El formulario se valida con el mismo esquema que la API, sobre lo mismo que se le enviará. */
 function resolverFor<Values extends FieldValues, Input extends FieldValues, Output>(
   schema: z.ZodType<Output, Input>,
@@ -144,7 +155,7 @@ function resolverFor<Values extends FieldValues, Input extends FieldValues, Outp
   const validate = zodResolver(schema);
   return async (values, context, { fields, shouldUseNativeValidation }) => {
     const result = await validate(toInput(values), context, { fields, shouldUseNativeValidation });
-    // Los errores salen tipados sobre la entrada del contrato; sus rutas son los campos escritos.
+    // Los errores salen tipados sobre la entrada del contrato; `UnmatchedPaths` comprueba sus rutas.
     return result as ResolverResult<Values, Output>;
   };
 }
