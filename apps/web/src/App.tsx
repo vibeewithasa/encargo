@@ -1,13 +1,31 @@
-import { Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes } from 'react-router';
 import { HealthPage } from './health/HealthPage.tsx';
+import { OrdersPage } from './orders/OrdersPage.tsx';
 import { Layout } from './ui/Layout.tsx';
+import { Notice } from './ui/Notice.tsx';
 
 export function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<HealthPage />} />
+        <Route index element={<Navigate to="/pedidos" replace />} />
+        <Route path="pedidos" element={<OrdersPage />} />
         <Route path="estado" element={<HealthPage />} />
+        <Route
+          path="*"
+          element={
+            <Notice
+              title="Esta página no existe"
+              action={
+                <Link to="/pedidos" className="button">
+                  Ir a pedidos
+                </Link>
+              }
+            >
+              Revisa la dirección o vuelve al listado.
+            </Notice>
+          }
+        />
       </Route>
     </Routes>
   );

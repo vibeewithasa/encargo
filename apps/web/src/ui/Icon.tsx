@@ -9,7 +9,12 @@ const PATHS = {
     'M3 6h11v10H3zM14 9h4l3 3.5V16h-7M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
 } as const;
 
-export function Icon({ name, className = 'size-4' }: { name: keyof typeof PATHS; className?: string }) {
+interface Props {
+  name: keyof typeof PATHS;
+  className?: string;
+}
+
+export function Icon({ name, className = 'size-4' }: Props) {
   return (
     <svg
       viewBox="0 0 24 24"
