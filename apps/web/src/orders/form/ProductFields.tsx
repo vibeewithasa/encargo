@@ -1,0 +1,149 @@
+/** Los productos de un pedido nuevo. Los de uno ya registrado no se editan aquí. */
+import { MAX_ITEMS } from '@encargo/shared';
+import { useRef } from 'react';
+import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
+import { Icon } from '../../ui/Icon.tsx';
+import { Choices, Field } from './Field.tsx';
+import { Section } from './GeneralFields.tsx';
+import { AVAILABILITY_LABELS, emptyItem, type Availability, type OrderValues } from './values.ts';
+
+const AVAILABILITY = Object.keys(AVAILABILITY_LABELS) as Availability[];
+
+function ProductRow({ index, onRemove }: { index: number; onRemove: (() => void) | undefined }) {
+  const { register, formState } = useFormContext<OrderValues>();
+  const item = useWatch<OrderValues, `items.${number}`>({ name: `items.${index}` });
+  const errors = formState.errors.items?.[index];
+  const path = `items.${index}` as const;
+  // Corregir una cantidad vuelve a comprobar la que depende de ella.
+  const deps = [`${path}.availableQuantity` as const];
+
+  return (
+    <fieldset className="motion-enter border-line space-y-4 border-t pt-4 first-of-type:border-t-0 first-of-type:pt-0">
+      <legend className="sr-only">Producto {index + 1}</legend>
+      <div className="flex items-center justify-between gap-3">
+        <span aria-hidden="true" className="text-muted text-xs font-semibold">
+          Producto {index + 1}
+        </span>
+        {onRemove && (
+          <button
+            type="button"
+            aria-label={`Quitar producto ${index + 1}`}
+            onClick={onRemove}
+            className="button button-quiet"
+          >
+            <Icon name="close" />
+            Quitar
+          </button>
+        )}
+      </div>
+
+      <Field label="Nombre del producto" error={errors?.name?.message}>
+        {(control) => <input {...control} {...register(`${path}.name`)} autoComplete="off" />}
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Cantidad" error={errors?.requestedQuantity?.message}>
+          {(control) => (
+            <input
+              {...control}
+              {...register(`${path}.requestedQuantity`, { deps })}
+              inputMode="numeric"
+              autoComplete="off"
+            />
+          )}
+        </Field>
+        <div>
+          <Field label="Precio unitario (MXN)" error={errors?.unitPriceCents?.message}>
+            {(control) => (
+              <input
+                {...control}
+                {...register(`${path}.unitPriceCents`)}
+                inputMode="decimal"
+                autoComplete="off"
+                disabled={item.priceUnknown}
+                placeholder={item.priceUnknown ? 'Por confirmar' : '0.00'}
+              />
+            )}
+          </Field>
+          <label className="mt-2 flex min-h-8 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              {...register(`${path}.priceUnknown`, { deps: [`${path}.unitPriceCents`] })}
+              className="accent-accent size-4"
+            />
+            Precio pendiente de confirmar
+          </label>
+        </div>
+      </div>
+
+      <Choices
+        legend="Disponibilidad"
+        options={AVAILABILITY}
+        labels={AVAILABILITY_LABELS}
+        registration={register(`${path}.availability`, { deps })}
+      />
+
+      {item.availability !== 'all' && (
+        <div className="motion-enter grid gap-4 sm:grid-cols-2">
+          {item.availability === 'partial' && (
+            <Field label="Unidades disponibles ahora" error={errors?.availableQuantity?.message}>
+              {(control) => (
+                <input
+                  {...control}
+                  {...register(`${path}.availableQuantity`)}
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+              )}
+            </Field>
+          )}
+          <Field
+            label="Fecha estimada de llegada (opcional)"
+            error={errors?.expectedArrivalDate?.message}
+            hint="Lo que falta queda por confirmar con el cliente."
+          >
+            {(control) => (
+              <input {...control} {...register(`${path}.expectedArrivalDate`)} type="date" />
+            )}
+          </Field>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+export function ProductsSection() {
+  const { fields, append, remove } = useFieldArray<OrderValues, 'items'>({ name: 'items' });
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <Section title="Productos">
+      {fields.map((field, index) => (
+        <ProductRow
+          key={field.id}
+          index={index}
+          onRemove={
+            fields.length > 1
+              ? () => {
+                  remove(index);
+                  // El botón usado desaparece: el foco no puede quedarse en la nada.
+                  addButton.current?.focus();
+                }
+              : undefined
+          }
+        />
+      ))}
+      {fields.length < MAX_ITEMS && (
+        <button
+          ref={addButton}
+          type="button"
+          // Con nombre: el orden de registro de los campos no es el de la pantalla.
+          onClick={() => append(emptyItem(), { focusName: `items.${fields.length}.name` })}
+          className="button"
+        >
+          Agregar producto
+        </button>
+      )}
+    </Section>
+  );
+}

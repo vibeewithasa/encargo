@@ -165,6 +165,38 @@
     @apply border-accent;
   }
 
+  .control[aria-invalid='true'] {
+    @apply border-tone-danger;
+  }
+
+  .control:disabled {
+    @apply border-line bg-surface-muted text-muted;
+  }
+
+  /* La acción principal de una vista; no hay más de una. */
+  .button-primary {
+    @apply bg-accent border-accent text-on-accent;
+  }
+
+  .button-primary:hover {
+    @apply border-accent bg-[color-mix(in_srgb,var(--accent)_88%,var(--text))];
+  }
+
+  /* Una opción de un grupo de radios, con su área de clic. */
+  .choice {
+    @apply border-control-line rounded-control has-checked:border-accent has-focus-visible:outline-accent flex min-h-11 cursor-pointer items-center gap-2 border px-3 text-sm has-checked:font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2;
+    transition-property: background-color, border-color;
+    transition-duration: var(--duration-fast);
+  }
+
+  .choice:hover {
+    @apply border-accent;
+  }
+
+  fieldset:disabled .choice {
+    @apply border-line text-muted cursor-default;
+  }
+
   /* Hueco de un dato que aún no llega. */
   .skeleton {
     @apply block rounded-md bg-[color-mix(in_srgb,var(--text)_9%,transparent)] motion-safe:animate-pulse;

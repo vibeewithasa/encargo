@@ -10,6 +10,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/pedidos" replace />} />
         <Route path="pedidos" element={<OrdersPage />} />
+        <Route path="pedidos/nuevo" element={<NewOrderPage />} />
         <Route path="estado" element={<HealthPage />} />
         <Route
           path="*"
