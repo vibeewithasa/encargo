@@ -1,8 +1,8 @@
 # Encargo
 
-MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: **contratos y reglas
-del pedido** en [`packages/shared`](packages/shared/README.md). La API y la web todavía no los usan:
-la web solo comprueba que llega a la API y que la API llega a PostgreSQL.
+MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: contratos y reglas del
+pedido en [`packages/shared`](packages/shared/README.md) y **persistencia** en `apps/api`. Todavía no
+hay endpoints de pedidos: la web solo comprueba que llega a la API y que la API llega a PostgreSQL.
 
 ## Requisitos
 
@@ -31,10 +31,14 @@ corepack pnpm install --frozen-lockfile
 ```
 
 ```powershell
+corepack pnpm db:migrate
+```
+
+```powershell
 corepack pnpm dev
 ```
 
-`dev` levanta PostgreSQL y espera a que esté sano; después arranca la API y la web. La web queda en
+`db:migrate` crea o actualiza las tablas; repítelo cuando llegue una migración nueva. `dev` levanta PostgreSQL y espera a que esté sano; después arranca la API y la web. La web queda en
 <http://127.0.0.1:5174>. `Ctrl+C` detiene la API y la web; la base de datos sigue activa hasta:
 
 ```powershell
@@ -51,6 +55,13 @@ corepack pnpm db:down
 | `corepack pnpm verify` | Lint, typecheck, pruebas unitarias y build |
 | `corepack pnpm e2e` | Pruebas de punta a punta (levanta lo que necesita) |
 | `corepack pnpm db:up` / `db:down` | Solo PostgreSQL |
+| `corepack pnpm db:migrate` | Aplica las migraciones pendientes a `DATABASE_URL` |
+| `corepack pnpm db:generate` | Genera una migración a partir de `apps/api/src/schema.ts` |
+| `corepack pnpm test:integration` | Persistencia contra PostgreSQL real |
+
+`test:integration` crea una base `encargo_test_*` en el mismo servidor, la migra desde cero y la
+borra al terminar; la de desarrollo no se toca. Sin PostgreSQL, falla. `verify` no la incluye porque
+no exige Docker.
 
 `e2e` arranca sus propios servidores, así que `dev` debe estar detenido. La primera vez necesita
 Chromium:
@@ -75,7 +86,8 @@ Todos escuchan solo en `127.0.0.1` y se cambian en `.env`.
 ## Estructura
 
 ```text
-apps/api         Express: GET /api/health
+apps/api         Express (GET /api/health) y persistencia del pedido
+apps/api/drizzle Migraciones SQL versionadas
 apps/web         React + Vite
 packages/shared  Contratos Zod y reglas del pedido
 e2e              Playwright
@@ -92,6 +104,11 @@ compose.yaml     PostgreSQL 18
 - **Proxy de Vite en lugar de CORS.** El navegador solo habla con un origen.
 - **`createApp` recibe sus dependencias.** La API se prueba, incluido el fallo de la base de datos,
   sin un PostgreSQL real.
+- **Persistencia sin reglas propias.** Cada cambio bloquea el pedido (`SELECT … FOR UPDATE`), lo lee,
+  aplica la operación de `@encargo/shared` y escribe solo lo que cambió, en una transacción.
+- **La base de datos refuerza lo que cabe declarar:** rangos, referencias (una línea de entrega no
+  puede apuntar a otro pedido) y una sola entrega preparada por pedido. Lo que depende de varias
+  filas lo comprueba el dominio.
 - **TypeScript 6.0 y no 7.** `typescript-eslint` todavía no admite TypeScript 7.
 - **Versiones exactas** y `pnpm-lock.yaml` versionado, para instalaciones reproducibles.
 - **Compose aislado.** El proyecto se llama `encargo`, así que su contenedor, red y volumen no
@@ -99,7 +116,9 @@ compose.yaml     PostgreSQL 18
 
 ## Limitaciones actuales
 
-- No hay esquema de datos ni migraciones; `drizzle-kit` se añadirá con la primera tabla.
+- No hay endpoints de pedidos, búsqueda ni paginación.
+- El arranque de la API no aplica migraciones: se ejecutan con `db:migrate`.
+- El historial de entregas completadas lo protege la capa de persistencia, no un trigger.
 - React Router y React Hook Form se añadirán cuando existan rutas y formularios.
 - No hay configuración de despliegue ni integración continua. `build` solo genera la web.
 - E2E se ejecuta únicamente en Chromium.
