@@ -1,10 +1,6 @@
 /** El mismo pedido como fila (escritorio) o como tarjeta (móvil y tableta). */
-import {
-  FULFILLMENT_MODE_LABELS,
-  ORDER_STATUS_LABELS,
-  type OrderStatus,
-  type OrderView,
-} from '@encargo/shared';
+import { FULFILLMENT_MODE_LABELS, type OrderView } from '@encargo/shared';
+import { Link, useLocation } from 'react-router';
 import { Icon } from '../ui/Icon.tsx';
 import {
   formatDay,
@@ -15,38 +11,25 @@ import {
   summarizeShipping,
 } from './format.ts';
 import { CARD, CARD_FOOTER, CARD_GRID, CELL, TableFrame } from './layout.tsx';
+import { Status } from './Status.tsx';
 
 interface Props {
   orders: OrderView[];
   search: string | undefined;
 }
 
-const STATUS_TONES: Record<OrderStatus, string> = {
-  pending: 'text-tone-pending',
-  to_order: 'text-tone-order',
-  preparing: 'text-tone-info',
-  ready: 'text-tone-success',
-  out_for_delivery: 'text-tone-accent',
-  partially_delivered: 'text-tone-accent',
-  delivered: 'text-tone-neutral',
-  cancelled: 'text-tone-danger',
-};
-
-function Status({ status }: { status: OrderStatus }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,currentColor_11%,transparent)] px-2 py-1 text-xs leading-tight font-semibold ${STATUS_TONES[status]}`}
-    >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
-      {ORDER_STATUS_LABELS[status]}
-    </span>
-  );
-}
-
 function Customer({ order }: { order: OrderView }) {
+  // El detalle recibe de dónde se viene para poder volver a los mismos filtros y página.
+  const { search: from } = useLocation();
   return (
     <>
-      <span className="block font-semibold wrap-anywhere">{order.customerName}</span>
+      <Link
+        to={`/pedidos/${order.id}/editar`}
+        state={{ from }}
+        className="hover:text-accent decoration-accent block rounded-sm font-semibold wrap-anywhere underline-offset-4 transition-colors hover:underline"
+      >
+        {order.customerName}
+      </Link>
       <span className="text-muted block text-[0.8125rem] font-normal whitespace-nowrap tabular-nums">
         {formatPhone(order.customerPhone)}
       </span>

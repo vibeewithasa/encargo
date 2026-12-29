@@ -207,9 +207,12 @@ test('se recorre y se opera con el teclado', async ({ page }) => {
     page.getByRole('link', { name: 'Encargo' }),
     page.getByRole('radio', { name: 'Claro' }),
     page.getByRole('link', { name: 'Limpiar filtros' }),
+    page.getByRole('link', { name: 'Nuevo pedido' }),
     search(page),
     statusFilter(page),
     modeFilter(page),
+    // Cada fila lleva a su pedido.
+    ...Array.from({ length: 10 }, (_, index) => rows(page).nth(index).getByRole('link')),
     page.getByRole('link', { name: 'Anterior' }),
     page.getByRole('link', { name: 'Siguiente' }),
     page.getByRole('link', { name: 'Estado del sistema' }),
