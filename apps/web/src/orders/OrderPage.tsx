@@ -1,6 +1,7 @@
 /** Detalle operativo de un pedido y edición de sus datos generales. */
 import { orderParamsSchema } from '@encargo/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { Notice } from '../ui/Notice.tsx';
 import { PageHeading } from '../ui/PageHeading.tsx';
@@ -35,6 +36,8 @@ function Missing({ from }: { from: string }) {
 function OrderById({ id, from, created }: { id: string; from: string; created: boolean }) {
   const query = useQuery(orderQueryOptions(id));
   const save = useUpdateOrder(id);
+  // Se conserva cuando el formulario desaparece: así se sabe que un cierre descartó cambios.
+  const [unsaved, setUnsaved] = useState(false);
   const order = query.data;
   const retry = () => void query.refetch();
 
@@ -87,10 +90,19 @@ function OrderById({ id, from, created }: { id: string; from: string; created: b
           No se guardaron los cambios. {save.error.message}
         </p>
       )}
+      {closed && unsaved && !save.error && (
+        <p role="alert" className="panel text-tone-danger p-3 text-sm font-semibold">
+          El pedido se cerró: los cambios sin guardar de sus datos se descartaron.
+        </p>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-        <OrderDetails order={order} />
-        {closed ? <GeneralData order={order} /> : <OrderEditForm order={order} save={save} />}
+        <OrderDetails order={order} closed={closed} unsaved={unsaved} />
+        {closed ? (
+          <GeneralData order={order} />
+        ) : (
+          <OrderEditForm order={order} save={save} onDirtyChange={setUnsaved} />
+        )}
       </div>
     </div>
   );

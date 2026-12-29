@@ -1,4 +1,4 @@
-/** Lo que hay en un pedido registrado. Solo se lee: sus acciones llegan en fases siguientes. */
+/** Lo que hay en un pedido registrado: productos, importes y entregas. Las entregas solo se leen. */
 import {
   DELIVERY_PREFERENCE_LABELS,
   FULFILLMENT_MODE_LABELS,
@@ -6,54 +6,9 @@ import {
   type OrderView,
 } from '@encargo/shared';
 import { Section } from './form/GeneralFields.tsx';
-import { formatDate, formatDay, formatMoney, formatTime, summarizeShipping } from './format.ts';
+import { formatDay, formatMoney, formatTime, summarizeShipping } from './format.ts';
+import { ProductList } from './products/ProductList.tsx';
 import { Summary } from './Summary.tsx';
-
-const QUANTITIES = [
-  { key: 'availableQuantity', label: 'Disponibles' },
-  { key: 'pendingQuantity', label: 'Por confirmar' },
-  { key: 'orderedQuantity', label: 'Encargadas' },
-  { key: 'deliveredQuantity', label: 'Entregadas' },
-  { key: 'rejectedQuantity', label: 'Rechazadas' },
-] as const;
-
-function Products({ order }: { order: OrderView }) {
-  return (
-    <Section title="Productos">
-      <ul aria-label="Productos del pedido" className="divide-line divide-y">
-        {order.items.map((item) => (
-          <li key={item.id} className="space-y-1.5 py-3 text-sm first:pt-0 last:pb-0">
-            <div className="flex items-start justify-between gap-3">
-              <span className="min-w-0 font-semibold wrap-anywhere">
-                {item.name}{' '}
-                <span className="text-muted font-normal whitespace-nowrap tabular-nums">
-                  × {item.requestedQuantity}
-                </span>
-              </span>
-              <span
-                className={`shrink-0 tabular-nums ${item.unitPriceCents === null ? 'text-tone-pending' : ''}`}
-              >
-                {item.unitPriceCents === null
-                  ? 'Precio por definir'
-                  : `${formatMoney(item.unitPriceCents)} c/u`}
-              </span>
-            </div>
-            <p className="text-muted flex flex-wrap gap-x-3 tabular-nums">
-              {QUANTITIES.filter(({ key }) => item[key] > 0).map(({ key, label }) => (
-                <span key={key}>
-                  {label}: {item[key]}
-                </span>
-              ))}
-              {item.expectedArrivalDate && (
-                <span>Llegada estimada: {formatDate(item.expectedArrivalDate)}</span>
-              )}
-            </p>
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
 
 function Deliveries({ order }: { order: OrderView }) {
   const names = new Map(order.items.map((item) => [item.id, item.name]));
@@ -98,11 +53,19 @@ function Deliveries({ order }: { order: OrderView }) {
   );
 }
 
-export function OrderDetails({ order }: { order: OrderView }) {
+export function OrderDetails({
+  order,
+  closed,
+  unsaved,
+}: {
+  order: OrderView;
+  closed: boolean;
+  unsaved: boolean;
+}) {
   const shipping = summarizeShipping(order);
   return (
     <div className="panel divide-line divide-y">
-      <Products order={order} />
+      <ProductList order={order} closed={closed} unsaved={unsaved} />
       <Section title="Resumen">
         <Summary order={order} />
         {shipping && <p className="text-muted text-sm">{shipping}, aparte del subtotal.</p>}

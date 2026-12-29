@@ -106,8 +106,15 @@ test('se edita usando solo el teclado y entrando directo vuelve a /pedidos', asy
   await expect(heading(page)).toHaveText(`Teclado Edita ${run}`);
   await expect(heading(page)).toBeFocused();
 
-  await page.keyboard.press('Tab');
-  await expect(name(page)).toBeFocused();
+  // Primero la columna de productos, después el formulario.
+  for (const control of [
+    page.getByRole('button', { name: 'Agregar producto' }),
+    page.locator('summary'),
+    name(page),
+  ]) {
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+  }
   await page.keyboard.press('End');
   await page.keyboard.type(' bis');
   await page.keyboard.press('Enter');

@@ -9,9 +9,11 @@ import { toGeneralValues, updateResolver, type GeneralValues } from './form/valu
 export function OrderEditForm({
   order,
   save,
+  onDirtyChange,
 }: {
   order: OrderView;
   save: ReturnType<typeof useUpdateOrder>;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const form = useForm<GeneralValues, unknown, UpdateOrderInput>({
     defaultValues: toGeneralValues(order),
@@ -24,6 +26,9 @@ export function OrderEditForm({
   const delivered = order.deliveries.some((delivery) => delivery.deliveredAt !== null);
   // Se leen siempre: React Hook Form solo avisa de lo que se consultó al pintar.
   const { errors, isDirty } = form.formState;
+
+  // Quien cambia productos necesita saber si aquí hay algo sin guardar.
+  useEffect(() => onDirtyChange(isDirty), [isDirty, onDirtyChange]);
 
   // Si llega una entrega mientras se editaba, lo que ya no se puede cambiar vuelve a lo guardado.
   const { resetField } = form;

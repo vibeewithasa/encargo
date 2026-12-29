@@ -10,10 +10,21 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { Choices, Field } from './Field.tsx';
 import type { GeneralValues } from './values.ts';
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="space-y-4 p-4 sm:p-5">
-      <h2 className="font-display text-lg font-semibold">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-semibold">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );

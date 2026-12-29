@@ -9,6 +9,7 @@ export function SubmitArea({
   invalid,
   failure,
   success,
+  danger = false,
   children,
 }: {
   label: string;
@@ -17,6 +18,8 @@ export function SubmitArea({
   invalid: boolean;
   failure: string | undefined;
   success?: string | undefined;
+  /** La acción no se puede deshacer. */
+  danger?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -41,7 +44,11 @@ export function SubmitArea({
       </p>
       <div className="flex flex-wrap gap-2">
         {/* `aria-disabled`: mientras se envía conserva el foco; el segundo envío se ignora. */}
-        <button type="submit" aria-disabled={busy} className="button button-primary">
+        <button
+          type="submit"
+          aria-disabled={busy}
+          className={`button ${danger ? 'button-danger' : 'button-primary'}`}
+        >
           {busy ? busyLabel : label}
         </button>
         {children}

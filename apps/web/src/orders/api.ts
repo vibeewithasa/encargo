@@ -4,6 +4,7 @@ import {
   orderViewSchema,
   type ApiError,
   type CreateOrderInput,
+  type OrderActionInput,
   type OrderView,
   type UpdateOrderInput,
 } from '@encargo/shared';
@@ -60,6 +61,8 @@ function useSaveOrder<Input>(method: 'POST' | 'PUT', url: string, readAgain?: st
   const client = useQueryClient();
   return useMutation({
     networkMode: 'always',
+    // Los cambios de un mismo pedido van de uno en uno: una respuesta vieja no pisa a una nueva.
+    ...(readAgain && { scope: { id: `order:${readAgain}` } }),
     mutationFn: (input: Input) =>
       requestOrder(url, {
         method,
@@ -74,8 +77,8 @@ function useSaveOrder<Input>(method: 'POST' | 'PUT', url: string, readAgain?: st
       void client.invalidateQueries({ queryKey: ['orders'] });
     },
     onError: (error) => {
-      // Si el pedido cambió por debajo (cerrado, con entregas), se vuelve a leer.
-      if (readAgain && error instanceof ApiRequestError && [404, 409].includes(error.status)) {
+      // Si el pedido cambió por debajo (cerrado, con entregas) o no hubo respuesta, se vuelve a leer.
+      if (readAgain && error instanceof ApiRequestError && [0, 404, 409].includes(error.status)) {
         void client.invalidateQueries({ queryKey: orderQueryOptions(readAgain).queryKey });
       }
     },
@@ -86,3 +89,7 @@ export const useCreateOrder = () => useSaveOrder<CreateOrderInput>('POST', '/api
 
 export const useUpdateOrder = (id: string) =>
   useSaveOrder<UpdateOrderInput>('PUT', `/api/orders/${encodeURIComponent(id)}`, id);
+
+/** Una operación sobre los productos. Cada una se guarda por su cuenta y nunca se repite sola. */
+export const useOrderAction = (id: string) =>
+  useSaveOrder<OrderActionInput>('POST', `/api/orders/${encodeURIComponent(id)}/actions`, id);
