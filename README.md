@@ -2,8 +2,8 @@
 
 MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: contratos y reglas del
 pedido en [`packages/shared`](packages/shared/README.md), persistencia y **API REST** de pedidos en
-`apps/api`. Todavía no hay interfaz de pedidos: la web solo comprueba que llega a la API y que la API
-llega a PostgreSQL.
+`apps/api`, y en `apps/web` el **listado de pedidos** con búsqueda, filtros, paginación y tema claro u
+oscuro. Todavía no hay formularios: los pedidos se crean y modifican por la API.
 
 ## Requisitos
 
@@ -61,8 +61,9 @@ corepack pnpm db:down
 borra al terminar; la de desarrollo no se toca. Sin PostgreSQL, falla. `verify` no la incluye porque
 no exige Docker.
 
-`e2e` arranca sus propios servidores, así que `dev` debe estar detenido. La primera vez necesita
-Chromium:
+`e2e` arranca sus propios servidores, así que `dev` debe estar detenido. La API trabaja sobre una
+base `encargo_test_e2e_*` que crea y borra el mismo proceso que la sirve: no recibe de fuera el
+nombre de ninguna base. La primera vez necesita Chromium:
 
 ```powershell
 corepack pnpm --filter @encargo/e2e exec playwright install chromium
@@ -70,6 +71,38 @@ corepack pnpm --filter @encargo/e2e exec playwright install chromium
 
 Si ya tienes `pnpm` en el PATH puedes escribir `pnpm` en lugar de `corepack pnpm`. Los scripts usan
 `corepack pnpm` por dentro para no exigir `corepack enable`, que modifica la instalación de Node.
+
+## Web
+
+| Ruta | Contenido |
+|---|---|
+| `/pedidos` | Listado; `/` redirige aquí |
+| `/estado` | Diagnóstico: la web llega a la API y la API a PostgreSQL |
+
+El listado usa en la URL los mismos parámetros que la API (`q`, `status`, `fulfillmentMode`, `page`),
+así que un enlace conserva la vista. Un parámetro inválido se descarta. La búsqueda se aplica 300 ms
+después de dejar de escribir, o con Intro: empezarla o borrarla crea una entrada de historial y
+afinarla reemplaza la actual.
+
+El tema sigue al sistema hasta que se elige Claro u Oscuro; la elección se guarda en el navegador.
+
+### Esperas y errores
+
+- Sin datos de la consulta actual se muestran huecos con la forma de la tabla o de las tarjetas,
+  según el ancho. No hay duración mínima.
+- Al cambiar un filtro no se enseñan los pedidos anteriores como si fueran el resultado.
+- Al refrescar una consulta que ya tiene datos, estos se quedan y aparece «Actualizando…». Si el
+  refresco falla, se avisa y se puede reintentar sin perderlos.
+
+### Movimiento
+
+Las duraciones (120, 160 y 200 ms) y la curva están en `apps/web/src/index.css`. Para que lo que
+venga (diálogos, formularios, secciones desplegables) se mueva igual:
+
+- `motion-enter` para lo que aparece y `motion-fade` para lo que sustituye a otra cosa en su sitio.
+  Se vuelve a animar solo al montar, así que la `key` se pone donde cambia el contenido.
+- Se transicionan propiedades concretas, nunca `all`, y nada espera a que termine una animación.
+- Con `prefers-reduced-motion` las animaciones y transiciones quedan anuladas.
 
 ## API
 
@@ -147,7 +180,7 @@ Todos escuchan solo en `127.0.0.1` y se cambian en `.env`.
 ```text
 apps/api         API REST (Express) y persistencia del pedido
 apps/api/drizzle Migraciones SQL versionadas
-apps/web         React + Vite
+apps/web         React + Vite, React Router, TanStack Query y Tailwind
 packages/shared  Contratos Zod y reglas del pedido
 e2e              Playwright
 compose.yaml     PostgreSQL 18
@@ -160,6 +193,11 @@ compose.yaml     PostgreSQL 18
 - **Sin compilación en la API.** Node 24 ejecuta TypeScript eliminando los tipos. No hace falta
   `tsx` ni un `dist/`; `erasableSyntaxOnly` hace que `tsc` rechace lo que Node no podría ejecutar.
   Los tipos se comprueban con `typecheck`, no al arrancar.
+- **La URL manda en el listado.** No hay copia de los filtros ni de los pedidos en un store: la URL
+  decide la consulta y TanStack Query guarda cada combinación por separado, así que una respuesta
+  atrasada no puede sustituir a la vigente.
+- **Lo desconocido no es cero.** El listado distingue un subtotal incompleto, un precio por definir y
+  un envío sin importe, y nunca suma envío y productos.
 - **Proxy de Vite en lugar de CORS.** El navegador solo habla con un origen.
 - **`createApp` recibe sus dependencias.** La API se prueba, incluido el fallo de la base de datos,
   sin un PostgreSQL real.
@@ -175,12 +213,14 @@ compose.yaml     PostgreSQL 18
 
 ## Limitaciones actuales
 
-- No hay interfaz de pedidos ni autenticación.
-- `start` de la API no aplica migraciones: solo lo hacen `dev`, `e2e` y `db:migrate`.
+- La interfaz solo lista: no crea ni edita pedidos ni tiene vista de detalle. No hay autenticación.
+- `start` de la API no aplica migraciones: solo lo hacen `dev` y `db:migrate` (`e2e` migra su base
+  temporal).
 - Con PostgreSQL caído, las rutas de pedidos responden 500; solo `/api/health` lo distingue con 503.
 - La búsqueda recorre las tablas sin índices de texto: suficiente para el volumen de un MVP.
 - Un POST repetido crea otro pedido: no hay claves de idempotencia.
 - El historial de entregas completadas lo protege la capa de persistencia, no un trigger.
-- React Router y React Hook Form se añadirán cuando existan rutas y formularios.
+- React Hook Form se añadirá cuando existan formularios.
+- Si una ejecución de `e2e` se interrumpe a la fuerza, puede quedar su base `encargo_test_e2e_*`.
 - No hay configuración de despliegue ni integración continua. `build` solo genera la web.
 - E2E se ejecuta únicamente en Chromium.

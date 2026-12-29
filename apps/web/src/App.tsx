@@ -1,26 +1,33 @@
-import { healthResponseSchema, type HealthResponse } from '@encargo/shared';
-import { useQuery } from '@tanstack/react-query';
-
-async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetch('/api/health');
-  // El 503 trae un cuerpo válido ("degraded"); cualquier otra respuesta no supera el esquema.
-  return healthResponseSchema.parse(await response.json());
-}
+import { Link, Navigate, Route, Routes } from 'react-router';
+import { HealthPage } from './health/HealthPage.tsx';
+import { OrdersPage } from './orders/OrdersPage.tsx';
+import { Layout } from './ui/Layout.tsx';
+import { Notice } from './ui/Notice.tsx';
 
 export function App() {
-  const health = useQuery({ queryKey: ['health'], queryFn: fetchHealth, retry: false });
-
-  let message = 'Comprobando la API…';
-  if (health.isError) message = 'No se pudo contactar con la API.';
-  else if (health.data?.database === 'up') message = 'API conectada. Base de datos disponible.';
-  else if (health.data) message = 'API conectada. Base de datos no disponible.';
-
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">Encargo</h1>
-      <p role="status" className="mt-2">
-        {message}
-      </p>
-    </main>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Navigate to="/pedidos" replace />} />
+        <Route path="pedidos" element={<OrdersPage />} />
+        <Route path="estado" element={<HealthPage />} />
+        <Route
+          path="*"
+          element={
+            <Notice
+              icon="page"
+              title="Esta página no existe"
+              action={
+                <Link to="/pedidos" className="button">
+                  Ir a pedidos
+                </Link>
+              }
+            >
+              Revisa la dirección o vuelve al listado.
+            </Notice>
+          }
+        />
+      </Route>
+    </Routes>
   );
 }
