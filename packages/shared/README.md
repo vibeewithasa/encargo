@@ -1,7 +1,7 @@
 # @encargo/shared
 
 Contratos Zod y reglas del pedido, para que la API y los formularios validen igual. Hoy los usan
-`apps/api` y `apps/web` (salud, listado, alta y edición). Las acciones, el listado y los errores de la
+`apps/api` y `apps/web` (salud, listado, alta, edición y productos). Las acciones, el listado y los errores de la
 API están en `src/orders/api.ts`.
 
 ## Dos niveles de validación

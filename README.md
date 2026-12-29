@@ -3,8 +3,8 @@
 MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: contratos y reglas del
 pedido en [`packages/shared`](packages/shared/README.md), persistencia y **API REST** de pedidos en
 `apps/api`, y en `apps/web` el **listado de pedidos** con búsqueda, filtros, paginación y tema claro u
-oscuro, el **alta** de pedidos y su **detalle con edición de datos generales**. Gestionar los productos
-de un pedido ya registrado, preparar y confirmar entregas y cambiar estados se hace todavía por la API.
+oscuro, el **alta** de pedidos y su **detalle**, con edición de datos generales y **gestión de los
+productos**. Preparar y confirmar entregas y cambiar estados se hace todavía por la API.
 
 ## Requisitos
 
@@ -79,7 +79,7 @@ Si ya tienes `pnpm` en el PATH puedes escribir `pnpm` en lugar de `corepack pnpm
 |---|---|
 | `/pedidos` | Listado; `/` redirige aquí |
 | `/pedidos/nuevo` | Alta de un pedido con uno o más productos |
-| `/pedidos/:id/editar` | Detalle del pedido y edición de sus datos generales |
+| `/pedidos/:id/editar` | Detalle del pedido, sus productos y sus datos generales |
 | `/estado` | Diagnóstico: la web llega a la API y la API a PostgreSQL |
 
 El listado usa en la URL los mismos parámetros que la API (`q`, `status`, `fulfillmentMode`, `page`),
@@ -108,6 +108,29 @@ mismo a la API. La prueba `orders-create.spec.ts` lo automatiza.
 ```powershell
 curl.exe -s -X POST http://127.0.0.1:3001/api/orders -H "content-type: application/json" -d "{}"
 ```
+
+### Productos de un pedido registrado
+
+Desde la sección Productos del detalle, cada acción es una petición a `POST /api/orders/:id/actions`
+y se guarda por su cuenta: «Guardar cambios» solo afecta a los datos generales.
+
+| En pantalla | Acción | Cuándo se ofrece |
+|---|---|---|
+| Agregar producto | `add_item` | Pedido abierto |
+| Editar, Confirmar precio | `update_item` | Pedido abierto; tras entregar la línea no cambian nombre ni precio |
+| Aceptar espera | `apply_item_operation`: `accept_wait` | Hay unidades por confirmar |
+| Registrar llegada | `register_arrival` | Hay unidades encargadas |
+| Rechazar unidades | `reject` | Hay unidades que se puedan rechazar |
+| Corregir disponibilidad | `correct_availability` | La cantidad disponible puede cambiar |
+| Quitar producto | `remove_item` | Sin encargadas, rechazadas ni entregadas, y no es la única línea |
+
+- La pantalla pregunta al dominio de `@encargo/shared` qué se puede hacer
+  (`apps/web/src/orders/products/limits.ts`); la API vuelve a decidir siempre.
+- Rechazar y quitar piden confirmación, y se avisa si un rechazo va a cerrar el pedido.
+- Las acciones y el guardado de datos generales de un mismo pedido se envían de uno en uno. Ninguna
+  se reintenta sola, y lo escrito se conserva si falla.
+- «Fecha vencida» es solo un aviso de pantalla: la fecha estimada ya pasó y siguen faltando unidades.
+  El dominio no define retrasos.
 
 ### Esperas y errores
 
@@ -238,8 +261,9 @@ compose.yaml     PostgreSQL 18
 
 ## Limitaciones actuales
 
-- La interfaz no gestiona todavía productos de un pedido registrado, entregas ni estados. No hay
-  autenticación.
+- La interfaz no gestiona todavía entregas ni estados. No hay autenticación.
+- Las unidades de una entrega preparada no se pueden rechazar ni quitar desde la interfaz: corregir o
+  descartar la preparación se hace por la API.
 - Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
   el último guardado.
 - Salir de un formulario con cambios sin guardar no pide confirmación.
