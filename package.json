@@ -10,6 +10,8 @@
   "scripts": {
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
+    "db:generate": "corepack pnpm --filter @encargo/api run db:generate",
+    "db:migrate": "corepack pnpm db:up && corepack pnpm --filter @encargo/api run db:migrate",
     "dev": "corepack pnpm db:up && corepack pnpm --parallel --filter \"./apps/*\" run dev",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.json && corepack pnpm -r run typecheck",
