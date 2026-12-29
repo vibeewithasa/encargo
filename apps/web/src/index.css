@@ -1,1 +1,98 @@
 @import 'tailwindcss';
+
+/* Tokens: el único lugar con colores. Los componentes usan las utilidades de `@theme`. */
+:root {
+  color-scheme: light;
+  --page: #f6f7fa;
+  --surface: #ffffff;
+  --surface-muted: #eff1f6;
+  --text: #181b23;
+  --muted: #4f5567;
+  --line: #dde0e9;
+  --control-line: #7b8195;
+  --accent: #6d28d9;
+  --on-accent: #ffffff;
+  --tone-neutral: #464c5d;
+  --tone-warning: #854500;
+  --tone-info: #1d4ed8;
+  --tone-success: #146233;
+  --tone-accent: #6d28d9;
+  --tone-danger: #ac1f14;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #101116;
+  --surface: #1a1c25;
+  --surface-muted: #232632;
+  --text: #f1f3f8;
+  --muted: #adb3c4;
+  --line: #2f3241;
+  --control-line: #6e748a;
+  --accent: #a78bfa;
+  --on-accent: #101116;
+  --tone-neutral: #bcc2d2;
+  --tone-warning: #f5bc5c;
+  --tone-info: #93baff;
+  --tone-success: #74dc9e;
+  --tone-accent: #c2adff;
+  --tone-danger: #ff9f96;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control-line: var(--control-line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-tone-neutral: var(--tone-neutral);
+  --color-tone-warning: var(--tone-warning);
+  --color-tone-info: var(--tone-info);
+  --color-tone-success: var(--tone-success);
+  --color-tone-accent: var(--tone-accent);
+  --color-tone-danger: var(--tone-danger);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-text antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply border-line bg-surface rounded-xl border;
+  }
+
+  .button {
+    @apply border-control-line bg-surface hover:bg-surface-muted inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors;
+  }
+
+  .button[aria-disabled='true'] {
+    @apply border-line text-muted hover:bg-surface cursor-default;
+  }
+
+  .control {
+    @apply border-control-line bg-surface text-text min-h-10 w-full rounded-lg border px-3 text-sm;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
