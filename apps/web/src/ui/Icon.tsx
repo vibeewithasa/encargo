@@ -7,10 +7,20 @@ const PATHS = {
   store: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6',
   truck:
     'M3 6h11v10H3zM14 9h4l3 3.5V16h-7M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  chevronDown: 'M6 9l6 6 6-6',
+  chevronLeft: 'M15 6l-6 6 6 6',
+  chevronRight: 'M9 6l6 6-6 6',
+  close: 'M7 7l10 10M17 7L7 17',
+  alert: 'M12 4l9 16H3zM12 10v4M12 17.5v.01',
+  inbox: 'M4 13l2-8h12l2 8v6H4zM4 13h5l1 2h4l1-2h5',
+  noMatch: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8.5 11h5',
+  page: 'M7 3h7l4 4v14H7zM14 3v4h4',
 } as const;
 
+export type IconName = keyof typeof PATHS;
+
 interface Props {
-  name: keyof typeof PATHS;
+  name: IconName;
   className?: string;
 }
 

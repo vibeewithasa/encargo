@@ -1,5 +1,7 @@
 import type { OrderListQuery } from '@encargo/shared';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Icon } from '../ui/Icon.tsx';
 import { listSearch } from './search-params.ts';
 
 /**
@@ -15,7 +17,7 @@ function PageLink({
   query: OrderListQuery;
   page: number;
   disabled: boolean;
-  children: string;
+  children: ReactNode;
 }) {
   return (
     <Link
@@ -31,25 +33,19 @@ function PageLink({
   );
 }
 
-export function Pagination({
-  query,
-  totalPages,
-  busy,
-}: {
-  query: OrderListQuery;
-  totalPages: number;
-  busy: boolean;
-}) {
+export function Pagination({ query, totalPages }: { query: OrderListQuery; totalPages: number }) {
   return (
-    <nav aria-label="Paginación" className="flex items-center justify-between gap-3">
-      <PageLink query={query} page={query.page - 1} disabled={busy || query.page <= 1}>
+    <nav aria-label="Paginación" className="mt-3 flex items-center justify-between gap-3">
+      <PageLink query={query} page={query.page - 1} disabled={query.page <= 1}>
+        <Icon name="chevronLeft" />
         Anterior
       </PageLink>
-      <span className="text-muted text-sm">
+      <span className="text-muted text-sm tabular-nums">
         Página {query.page} de {totalPages}
       </span>
-      <PageLink query={query} page={query.page + 1} disabled={busy || query.page >= totalPages}>
+      <PageLink query={query} page={query.page + 1} disabled={query.page >= totalPages}>
         Siguiente
+        <Icon name="chevronRight" />
       </PageLink>
     </nav>
   );

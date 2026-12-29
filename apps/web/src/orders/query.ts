@@ -1,5 +1,5 @@
 import { orderPageSchema, type OrderListQuery, type OrderPage } from '@encargo/shared';
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { queryOptions } from '@tanstack/react-query';
 import { listSearch } from './search-params.ts';
 
 async function fetchOrders(query: OrderListQuery, signal: AbortSignal): Promise<OrderPage> {
@@ -9,16 +9,22 @@ async function fetchOrders(query: OrderListQuery, signal: AbortSignal): Promise<
   return orderPageSchema.parse(await response.json());
 }
 
+const filtersOf = (query: OrderListQuery) => listSearch({ ...query, page: 1 });
+
 /**
  * Cada combinación de parámetros tiene su propia entrada de caché, así que una respuesta tardía no
  * puede ocupar el sitio de otra consulta, aunque el transporte ignore la cancelación.
  */
 export const ordersQueryOptions = (query: OrderListQuery) =>
   queryOptions({
-    queryKey: ['orders', query],
+    queryKey: ['orders', query] as const,
     queryFn: ({ signal }) => fetchOrders(query, signal),
-    // Mientras llega la página nueva se conserva la anterior, marcada como desactualizada.
-    placeholderData: keepPreviousData,
+    // Al cambiar solo de página, la anterior sirve para el total de páginas, nunca como resultado:
+    // llega marcada con `isPlaceholderData`. Con otros filtros no se hereda nada.
+    placeholderData: (previous: OrderPage | undefined, previousQuery) => {
+      const before = previousQuery?.queryKey[1];
+      return before && filtersOf(before) === filtersOf(query) ? previous : undefined;
+    },
     retry: 1,
     // Sin conexión debe fallar y ofrecer reintento, no quedarse cargando en pausa.
     networkMode: 'always',

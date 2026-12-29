@@ -50,7 +50,7 @@ function SearchField({ value, onCommit }: { value: string; onCommit: (search: st
           commit();
         }}
       >
-        <label htmlFor="order-search" className="mb-1 block text-sm font-medium">
+        <label htmlFor="order-search" className="text-muted mb-1.5 block text-xs font-semibold">
           Buscar
         </label>
         <div className="relative">
@@ -88,22 +88,29 @@ function FilterSelect<Value extends string>(props: SelectProps<Value>) {
   const { id, label, all, values, labels, value, onChange } = props;
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-sm font-medium">
+      <label htmlFor={id} className="text-muted mb-1.5 block text-xs font-semibold">
         {label}
       </label>
-      <select
-        id={id}
-        value={value ?? ''}
-        onChange={(event) => onChange(values.find((option) => option === event.target.value))}
-        className="control"
-      >
-        <option value="">{all}</option>
-        {values.map((option) => (
-          <option key={option} value={option}>
-            {labels[option]}
-          </option>
-        ))}
-      </select>
+      <div className="relative">
+        {/* El control sigue siendo nativo; solo cambia la flecha. */}
+        <select
+          id={id}
+          value={value ?? ''}
+          onChange={(event) => onChange(values.find((option) => option === event.target.value))}
+          className={`control cursor-pointer appearance-none pr-9 ${value ? 'border-accent font-semibold' : ''}`}
+        >
+          <option value="">{all}</option>
+          {values.map((option) => (
+            <option key={option} value={option}>
+              {labels[option]}
+            </option>
+          ))}
+        </select>
+        <Icon
+          name="chevronDown"
+          className="text-muted pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2"
+        />
+      </div>
     </div>
   );
 }

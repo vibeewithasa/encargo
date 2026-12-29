@@ -13,24 +13,29 @@ export const formatPhone = (phone: string) =>
 
 const units = (quantity: number) => `${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`;
 
-/** Subtotal de productos. `amount` es `null` cuando no hay ningún importe que mostrar. */
+/**
+ * Subtotal de productos. `amount` es `null` cuando no hay ningún importe que mostrar, y `warning`
+ * avisa de que el que se muestra está incompleto.
+ */
 export function summarizeProducts({ items, totals }: OrderView) {
   const confirmed = items.reduce((sum, item) => sum + item.confirmedQuantity, 0);
   const pending = items.reduce((sum, item) => sum + item.pendingQuantity, 0);
   const priced = confirmed - totals.unpricedQuantity;
-  const notes: string[] = [];
 
   let missing = '';
+  let warning = '';
   if (confirmed === 0) missing = 'Sin unidades confirmadas';
   else if (priced === 0) missing = 'Precio por definir';
   else if (totals.hasUnknownPrices) {
-    notes.push(`Incompleto: ${units(totals.unpricedQuantity)} sin precio`);
+    warning = `Incompleto: ${units(totals.unpricedQuantity)} sin precio`;
   }
 
-  if (totals.historicalOnly) notes.push('Registro histórico: no se cobra');
-  else if (pending > 0) notes.push(`${units(pending)} por confirmar, sin sumar`);
+  let note = '';
+  if (totals.historicalOnly) note = 'Registro histórico: no se cobra';
+  else if (pending > 0) note = `${units(pending)} por confirmar, sin sumar`;
 
-  return { amount: missing ? null : formatMoney(totals.knownSubtotalCents), missing, notes };
+  const amount = missing ? null : formatMoney(totals.knownSubtotalCents);
+  return { amount, missing, warning, note };
 }
 
 /** Envío de las entregas completadas, siempre aparte del subtotal. `null` si aún no hay ninguna. */

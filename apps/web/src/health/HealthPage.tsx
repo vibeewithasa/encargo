@@ -17,8 +17,8 @@ export function HealthPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Estado del sistema</h1>
-      <p role="status" className="panel mt-4 p-4">
+      <h1 className="font-display text-3xl font-bold tracking-tight">Estado del sistema</h1>
+      <p role="status" className="panel mt-5 p-4">
         {message}
       </p>
     </>

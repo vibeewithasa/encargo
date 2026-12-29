@@ -53,4 +53,25 @@ describe('consulta del listado', () => {
     unsubscribe();
     client.clear();
   });
+
+  it('solo hereda la página anterior cuando los filtros son los mismos', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const client = new QueryClient();
+    const first = ordersQueryOptions({ page: 1 });
+    client.setQueryData(first.queryKey, page(12));
+    const observer = new QueryObserver(client, first);
+    const unsubscribe = observer.subscribe(() => {});
+
+    observer.setOptions(ordersQueryOptions({ page: 2 }));
+    expect(observer.getCurrentResult()).toMatchObject({
+      isPlaceholderData: true,
+      data: { total: 12 },
+    });
+
+    observer.setOptions(ordersQueryOptions({ status: 'ready', page: 1 }));
+    expect(observer.getCurrentResult().data).toBeUndefined();
+
+    unsubscribe();
+    client.clear();
+  });
 });

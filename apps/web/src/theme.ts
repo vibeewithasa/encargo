@@ -13,9 +13,18 @@ function savedTheme(): string | null {
   }
 }
 
-const apply = (theme: Theme) => {
-  document.documentElement.dataset.theme = theme;
-};
+let fading: ReturnType<typeof setTimeout> | undefined;
+
+/** Cambia el tema en vivo, con un fundido de colores. La primera pintura no pasa por aquí. */
+function apply(theme: Theme) {
+  const root = document.documentElement;
+  if (root.dataset.theme === theme) return;
+  root.classList.add('theme-changing');
+  root.dataset.theme = theme;
+  clearTimeout(fading);
+  // Algo más que --duration-base, para no cortar el fundido.
+  fading = setTimeout(() => root.classList.remove('theme-changing'), 250);
+}
 
 /** Sigue al sistema hasta que la persona elige; desde entonces manda su elección. */
 export function useTheme() {

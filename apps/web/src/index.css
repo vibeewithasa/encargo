@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Tokens: el único lugar con colores. Los componentes usan las utilidades de `@theme`. */
+/* Tokens: el único lugar con colores, radios y tiempos. */
 :root {
   color-scheme: light;
   --page: #f6f7fa;
@@ -8,16 +8,22 @@
   --surface-muted: #eff1f6;
   --text: #181b23;
   --muted: #4f5567;
-  --line: #dde0e9;
+  --line: #e0e3ec;
   --control-line: #7b8195;
   --accent: #6d28d9;
   --on-accent: #ffffff;
   --tone-neutral: #464c5d;
-  --tone-warning: #854500;
+  --tone-pending: #854500;
+  --tone-order: #0b5e6b;
   --tone-info: #1d4ed8;
   --tone-success: #146233;
   --tone-accent: #6d28d9;
   --tone-danger: #ac1f14;
+
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 200ms;
+  --easing: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root[data-theme='dark'] {
@@ -27,12 +33,13 @@
   --surface-muted: #232632;
   --text: #f1f3f8;
   --muted: #adb3c4;
-  --line: #2f3241;
+  --line: #2c2f3e;
   --control-line: #6e748a;
   --accent: #a78bfa;
   --on-accent: #101116;
   --tone-neutral: #bcc2d2;
-  --tone-warning: #f5bc5c;
+  --tone-pending: #f5bc5c;
+  --tone-order: #6fd6e0;
   --tone-info: #93baff;
   --tone-success: #74dc9e;
   --tone-accent: #c2adff;
@@ -50,16 +57,63 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-tone-neutral: var(--tone-neutral);
-  --color-tone-warning: var(--tone-warning);
+  --color-tone-pending: var(--tone-pending);
+  --color-tone-order: var(--tone-order);
   --color-tone-info: var(--tone-info);
   --color-tone-success: var(--tone-success);
   --color-tone-accent: var(--tone-accent);
   --color-tone-danger: var(--tone-danger);
+
+  /* Fuentes del sistema: en Windows 11, Segoe UI Variable con su corte para titulares. */
+  --font-sans: 'Segoe UI Variable Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display:
+    'Segoe UI Variable Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --radius-control: 0.625rem;
+  --radius-panel: 0.875rem;
+
+  --ease-standard: var(--easing);
+  --default-transition-duration: var(--duration-base);
+  --default-transition-timing-function: var(--easing);
+}
+
+/*
+ * Movimiento. Convenciones, también para lo que llegue después:
+ * - motion-enter: algo nuevo ocupa un sitio (una página, un aviso; en el futuro, un diálogo o una
+ *   sección que se despliega).
+ * - motion-fade: un contenido sustituye a otro en el mismo sitio.
+ * - motion-delayed: una espera; no llega a verse si la respuesta es casi inmediata.
+ * Solo se mueven opacidad, transformaciones y color. Nada retrasa el contenido ni bloquea el ratón
+ * o el teclado.
+ */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility motion-enter {
+  animation: enter var(--duration-slow) var(--easing) backwards;
+}
+
+@utility motion-fade {
+  animation: fade var(--duration-base) var(--easing) backwards;
+}
+
+@utility motion-delayed {
+  animation: fade var(--duration-base) var(--easing) var(--duration-fast) backwards;
 }
 
 @layer base {
   body {
-    @apply bg-page text-text antialiased;
+    @apply bg-page text-text font-sans antialiased;
   }
 
   :focus-visible {
@@ -70,20 +124,64 @@
 
 @layer components {
   .panel {
-    @apply border-line bg-surface rounded-xl border;
+    @apply border-line bg-surface rounded-panel border;
   }
 
   .button {
-    @apply border-control-line bg-surface hover:bg-surface-muted inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors;
+    @apply border-control-line bg-surface rounded-control inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 border px-3.5 text-sm font-semibold;
+    transition-property: background-color, border-color, color, transform;
+    transition-duration: var(--duration-fast);
+  }
+
+  .button:hover {
+    @apply bg-surface-muted border-accent;
+  }
+
+  .button:active {
+    transform: scale(0.97);
+  }
+
+  /* Sin borde hasta que se usa: para acciones secundarias. */
+  .button-quiet {
+    @apply text-muted border-transparent bg-transparent;
+  }
+
+  .button-quiet:hover {
+    @apply text-text border-transparent;
   }
 
   .button[aria-disabled='true'] {
-    @apply border-line text-muted hover:bg-surface cursor-default;
+    @apply border-line text-muted bg-transparent cursor-default;
+    transform: none;
   }
 
   .control {
-    @apply border-control-line bg-surface text-text min-h-10 w-full rounded-lg border px-3 text-sm;
+    @apply border-control-line bg-surface text-text rounded-control min-h-11 w-full border px-3 text-sm;
+    transition-property: background-color, border-color;
+    transition-duration: var(--duration-fast);
   }
+
+  .control:hover {
+    @apply border-accent;
+  }
+
+  /* Hueco de un dato que aún no llega. */
+  .skeleton {
+    @apply block rounded-md bg-[color-mix(in_srgb,var(--text)_9%,transparent)] motion-safe:animate-pulse;
+  }
+}
+
+/*
+ * Solo mientras cambia el tema (lo pone `theme.ts`, nunca la primera carga): los colores se funden
+ * sin congelar la página.
+ */
+:root.theme-changing,
+:root.theme-changing *,
+:root.theme-changing *::before,
+:root.theme-changing *::after {
+  transition-property: background-color, border-color, color, translate !important;
+  transition-duration: var(--duration-base) !important;
+  transition-delay: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -91,6 +189,7 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;

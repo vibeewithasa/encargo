@@ -70,13 +70,13 @@ describe('importe de productos', () => {
   it('muestra el subtotal cuando todo tiene precio', () => {
     const summary = products(order(item('Champú', 2, 2, 12_550)));
     expect(plain(summary.amount)).toBe('$251.00');
-    expect(summary.notes).toEqual([]);
+    expect(summary).toMatchObject({ warning: '', note: '' });
   });
 
   it('marca como incompleto un subtotal con unidades sin precio', () => {
     const summary = products(order(item('Champú', 1, 1, 10_000), item('Tinte', 2, 2, null)));
     expect(plain(summary.amount)).toBe('$100.00');
-    expect(summary.notes).toEqual(['Incompleto: 2 unidades sin precio']);
+    expect(summary.warning).toBe('Incompleto: 2 unidades sin precio');
   });
 
   it('nunca presenta un precio desconocido como cero', () => {
@@ -90,7 +90,8 @@ describe('importe de productos', () => {
     expect(products(order(item('Champú', 3, 0, 10_000)))).toEqual({
       amount: null,
       missing: 'Sin unidades confirmadas',
-      notes: ['3 unidades por confirmar, sin sumar'],
+      warning: '',
+      note: '3 unidades por confirmar, sin sumar',
     });
   });
 

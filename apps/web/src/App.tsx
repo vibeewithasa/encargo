@@ -15,6 +15,7 @@ export function App() {
           path="*"
           element={
             <Notice
+              icon="page"
               title="Esta página no existe"
               action={
                 <Link to="/pedidos" className="button">
