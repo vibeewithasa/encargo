@@ -10,7 +10,17 @@ import {
   type Order,
 } from '@encargo/shared';
 import { describe, expect, it } from 'vitest';
-import { formatPhone, previewItems, summarizeProducts, summarizeShipping } from './format.ts';
+import {
+  formatDate,
+  formatPhone,
+  previewItems,
+  summarizeProducts,
+  summarizeShipping,
+} from './format.ts';
+
+it('una fecha sin hora es ese día en cualquier zona horaria', () => {
+  expect(formatDate('2026-03-01')).toBe('1 mar 2026');
+});
 
 let sequence = 0;
 const context: DomainContext = {

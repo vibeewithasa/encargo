@@ -4,6 +4,7 @@ import type { OrderView } from '@encargo/shared';
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const day = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium' });
 const time = new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' });
+const calendarDay = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'UTC' });
 
 export const formatMoney = (cents: number) => money.format(cents / 100);
 export const formatDay = (timestamp: string) => day.format(new Date(timestamp));
@@ -13,11 +14,23 @@ export const formatPhone = (phone: string) =>
 
 const units = (quantity: number) => `${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`;
 
+/** Una fecha sin hora (`AAAA-MM-DD`) es un día del calendario: no se mueve con la zona horaria. */
+export const formatDate = (date: string) => calendarDay.format(new Date(date));
+
+/** Lo que hace falta para resumir importes: sirve igual un pedido guardado que uno sin guardar. */
+export interface ProductAmounts {
+  items: readonly Pick<OrderView['items'][number], 'confirmedQuantity' | 'pendingQuantity'>[];
+  totals: Pick<
+    OrderView['totals'],
+    'knownSubtotalCents' | 'unpricedQuantity' | 'hasUnknownPrices' | 'historicalOnly'
+  >;
+}
+
 /**
  * Subtotal de productos. `amount` es `null` cuando no hay ningún importe que mostrar, y `warning`
  * avisa de que el que se muestra está incompleto.
  */
-export function summarizeProducts({ items, totals }: OrderView) {
+export function summarizeProducts({ items, totals }: ProductAmounts) {
   const confirmed = items.reduce((sum, item) => sum + item.confirmedQuantity, 0);
   const pending = items.reduce((sum, item) => sum + item.pendingQuantity, 0);
   const priced = confirmed - totals.unpricedQuantity;
