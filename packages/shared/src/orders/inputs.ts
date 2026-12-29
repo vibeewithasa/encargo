@@ -129,8 +129,9 @@ const deliveryFields = {
 };
 
 export const prepareDeliverySchema = z.strictObject(deliveryFields, objectError);
+/** Al preparar, la dirección se copia del pedido; aquí se corrige la de la preparación. */
 export const updateDeliverySchema = z.strictObject(
-  { deliveryId: idSchema, ...deliveryFields },
+  { deliveryId: idSchema, ...deliveryFields, deliveryAddress: optionalTextSchema },
   objectError,
 );
 /** Para confirmar o descartar la entrega preparada. */

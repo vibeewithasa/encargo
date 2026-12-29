@@ -34,19 +34,25 @@ export function completenessError(
   return covered ? undefined : 'DELIVERY_NOT_COMPLETE';
 }
 
-/** Mientras se prepara, costo y acuerdo pueden faltar; al confirmar un reparto, no siempre. */
+/** Dirección a la que va un pedido: solo el reparto local tiene una. */
+export const destinationOf = (
+  order: Pick<Order, 'fulfillmentMode' | 'deliveryAddress'>,
+): string | null => (order.fulfillmentMode === 'local_delivery' ? order.deliveryAddress : null);
+
+/** Mientras se prepara, los datos de reparto pueden faltar; al confirmar, no siempre. */
 export function shippingError(
   mode: FulfillmentMode,
-  delivery: Pick<Delivery, 'shippingCostCents' | 'paymentAgreement'>,
+  delivery: Pick<Delivery, 'deliveryAddress' | 'shippingCostCents' | 'paymentAgreement'>,
   confirming: boolean,
 ): DomainErrorCode | undefined {
-  const { shippingCostCents, paymentAgreement } = delivery;
+  const { deliveryAddress, shippingCostCents, paymentAgreement } = delivery;
   if (mode === 'store_pickup') {
-    return shippingCostCents === null && paymentAgreement === null
+    return deliveryAddress === null && shippingCostCents === null && paymentAgreement === null
       ? undefined
       : 'SHIPPING_NOT_APPLICABLE';
   }
   if (!confirming) return undefined;
+  if (deliveryAddress === null) return 'DELIVERY_ADDRESS_REQUIRED';
   if (paymentAgreement === null) return 'PAYMENT_AGREEMENT_REQUIRED';
   if (paymentAgreement === 'business_collects_all' && shippingCostCents === null) {
     return 'SHIPPING_COST_REQUIRED';
@@ -55,8 +61,9 @@ export function shippingError(
 }
 
 /**
- * Estado general a partir de las cantidades. `ready` y `out_for_delivery` son marcas manuales:
- * se conservan mientras la entrega preparada siga siendo compatible con ellas.
+ * Estado general a partir de las cantidades. Tres valores vienen de una decisión manual y se leen
+ * de `order.status`: `cancelled` se conserva; `ready` y `out_for_delivery`, mientras la entrega
+ * preparada siga siendo compatible con ellos.
  */
 export function deriveStatus(order: Order): OrderStatus {
   const delivered = order.items.some((item) => deliveredQuantity(order.deliveries, item.id) > 0);
@@ -65,6 +72,7 @@ export function deriveStatus(order: Order): OrderStatus {
       item.pendingQuantity + item.orderedQuantity + availableQuantity(item, order.deliveries) > 0,
   );
 
+  if (!delivered && order.status === 'cancelled') return 'cancelled';
   if (!outstanding) return delivered ? 'delivered' : 'cancelled';
   if (delivered) return 'partially_delivered';
 

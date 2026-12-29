@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { availableQuantity, calculateTotals, toOrderView } from './calculations.ts';
+import { MAX_AMOUNT_CENTS, MAX_ITEMS, MAX_QUANTITY } from './catalog.ts';
 import { orderViewSchema, type Order } from './entities.ts';
 import type { ItemOperationInput, UpdateItemInput, UpdateOrderInput } from './inputs.ts';
 import {
@@ -149,17 +150,19 @@ describe('edición de productos', () => {
     expect(quantities(done(edit(newOrder(), { requestedQuantity: 7 })))).toEqual([7, 4, 0, 0, 3]);
   });
 
-  it('quita primero pendientes, luego encargadas y luego disponibles', () => {
-    const order = done(operate(newOrder(), { type: 'accept_wait', quantity: 1 }));
-    expect(quantities(done(edit(order, { requestedQuantity: 4 })))).toEqual([4, 0, 1, 0, 3]);
-    expect(quantities(done(edit(order, { requestedQuantity: 2 })))).toEqual([2, 0, 0, 0, 2]);
+  it('reduce primero pendientes y después disponibles si no hay seguimiento', () => {
+    expect(quantities(done(edit(newOrder(), { requestedQuantity: 4 })))).toEqual([4, 1, 0, 0, 3]);
+    expect(quantities(done(edit(newOrder(), { requestedQuantity: 2 })))).toEqual([2, 0, 0, 0, 2]);
   });
 
-  it('no baja de lo entregado más lo rechazado', () => {
-    let order = deliver(newOrder(), { 0: 2 });
-    order = done(operate(order, { type: 'reject', from: 'pending', quantity: 1 }));
-    rejects(edit(order, { requestedQuantity: 2 }), 'QUANTITY_BELOW_COMMITTED');
-    expect(quantities(done(edit(order, { requestedQuantity: 3 })))).toEqual([3, 0, 0, 1, 0]);
+  it.each([
+    ['encargadas', () => done(operate(newOrder(), { type: 'accept_wait', quantity: 1 }))],
+    ['rechazadas', () => done(operate(newOrder(), { type: 'reject', from: 'pending', quantity: 1 }))],
+    ['entregadas', () => deliver(newOrder(), { 0: 1 })],
+  ])('no reduce lo solicitado si hay unidades %s', (_label, build) => {
+    const order = build();
+    rejects(edit(order, { requestedQuantity: 4 }), 'QUANTITY_REDUCTION_BLOCKED');
+    expect(done(edit(order, { requestedQuantity: 6 })).items[0]?.requestedQuantity).toBe(6);
   });
 
   it('cambia precio y nombre solo hasta la primera entrega de la línea', () => {
@@ -192,6 +195,8 @@ describe('edición de productos', () => {
 
     const delivered = deliver(order, { 0: 1 });
     rejects(removeItem(delivered, { itemId: item(delivered).id }, context), 'ITEM_HAS_HISTORY');
+    const waiting = done(operate(order, { type: 'accept_wait', quantity: 1 }));
+    rejects(removeItem(waiting, { itemId: item(waiting).id }, context), 'ITEM_HAS_HISTORY');
     rejects(removeItem(newOrder(), { itemId: context.newId() }, context), 'ITEM_NOT_FOUND');
     const single = newOrder();
     rejects(removeItem(single, { itemId: item(single).id }, context), 'LAST_ITEM');
@@ -215,12 +220,11 @@ describe('edición del pedido', () => {
   });
 
   it('no pasa a recogida si la preparación tiene datos de reparto', () => {
-    const prepared = prepare(newOrder(), { 0: 1 });
+    const prepared = prepare(newOrder(), { 0: 1 }, null);
     rejects(
       editOrder(prepared, { fulfillmentMode: 'store_pickup' }),
       'PREPARED_DELIVERY_CONFLICT',
     );
-    done(editOrder(prepare(newOrder(), { 0: 1 }, null), { fulfillmentMode: 'store_pickup' }));
   });
 });
 
@@ -244,6 +248,19 @@ describe('totales', () => {
       unpricedQuantity: 3,
       hasUnknownPrices: true,
     });
+  });
+
+  it('representa totales acumulados muy por encima del límite de un importe', () => {
+    const line = {
+      ...shampoo,
+      requestedQuantity: MAX_QUANTITY,
+      availableQuantity: MAX_QUANTITY,
+      unitPriceCents: MAX_AMOUNT_CENTS,
+    };
+    const order = newOrder({ items: Array.from({ length: MAX_ITEMS }, () => line) });
+    const { totals } = orderViewSchema.parse(toOrderView(order));
+    expect(totals.knownSubtotalCents).toBe(MAX_ITEMS * MAX_QUANTITY * MAX_AMOUNT_CENTS);
+    expect(Number.isSafeInteger(totals.knownSubtotalCents)).toBe(true);
   });
 
   it('expone las cantidades calculadas en la salida', () => {

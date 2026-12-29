@@ -5,12 +5,13 @@ export const DOMAIN_ERRORS = {
   ORDER_CLOSED: 'El pedido está entregado o cancelado y ya no admite cambios.',
   ITEM_NOT_FOUND: 'El producto no pertenece a este pedido.',
   ITEM_LIMIT: 'El pedido ya no admite más productos.',
-  ITEM_HAS_HISTORY: 'No se puede quitar un producto con unidades entregadas o rechazadas.',
+  ITEM_HAS_HISTORY:
+    'No se puede quitar un producto con unidades encargadas, rechazadas o entregadas.',
   LAST_ITEM: 'El pedido necesita al menos un producto.',
   NAME_LOCKED: 'El nombre no se puede cambiar después de la primera entrega del producto.',
   PRICE_LOCKED: 'El precio no se puede cambiar después de la primera entrega del producto.',
-  QUANTITY_BELOW_COMMITTED:
-    'La cantidad solicitada no puede ser menor que las unidades entregadas y rechazadas.',
+  QUANTITY_REDUCTION_BLOCKED:
+    'Este producto tiene unidades encargadas, rechazadas o entregadas. Rechaza las que ya no quiera.',
   INSUFFICIENT_QUANTITY: 'La cantidad supera las unidades que admiten esta operación.',
   MODE_LOCKED: 'La modalidad y la preferencia no cambian después de la primera entrega.',
   DELIVERY_NOT_FOUND: 'No existe esa entrega preparada en el pedido.',
@@ -19,7 +20,8 @@ export const DOMAIN_ERRORS = {
   ORDER_NOT_COMPLETE: 'La entrega completa exige resolver las unidades pendientes y encargadas.',
   DELIVERY_NOT_COMPLETE: 'La entrega completa debe incluir todas las unidades confirmadas.',
   UNKNOWN_PRICE: 'Falta el precio de algún producto de la entrega.',
-  SHIPPING_NOT_APPLICABLE: 'La recogida en tienda no lleva costo ni acuerdo de reparto.',
+  SHIPPING_NOT_APPLICABLE: 'La recogida en tienda no lleva dirección, costo ni acuerdo de reparto.',
+  DELIVERY_ADDRESS_REQUIRED: 'Indica la dirección de entrega antes de confirmar el reparto.',
   PAYMENT_AGREEMENT_REQUIRED: 'Define el acuerdo de pago antes de confirmar el reparto.',
   SHIPPING_COST_REQUIRED: 'Indica el costo de envío que cobra el negocio.',
   CANCEL_AFTER_DELIVERY: 'No se puede cancelar un pedido que ya tiene entregas.',

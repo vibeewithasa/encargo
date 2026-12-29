@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { toOrderView } from './calculations.ts';
 import { ORDER_STATUS_LABELS, ORDER_STATUSES } from './catalog.ts';
 import {
   discardPreparedDelivery,
@@ -98,6 +99,7 @@ describe('estados del pedido', () => {
             deliveryId: preparedId(ready),
             items: [{ orderItemId: item(ready).id, quantity }],
             paymentAgreement: prepared?.paymentAgreement ?? null,
+            deliveryAddress: prepared?.deliveryAddress ?? null,
             shippingCostCents,
           },
           context,
@@ -134,10 +136,22 @@ describe('estados del pedido', () => {
     expect(order.status).toBe('delivered');
   });
 
-  it('cancela antes de la primera entrega rechazando todo', () => {
-    const order = done(change(newOrder(), 'cancelled'));
-    expect(order.status).toBe('cancelled');
-    expect(item(order).rejectedQuantity).toBe(5);
+  it('cancela sin tocar las cantidades históricas', () => {
+    const order = operate(newOrder(), 'accept_wait', 1);
+    const cancelled = done(change(order, 'cancelled'));
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.items).toEqual(order.items);
+    expect(cancelled.deliveries).toEqual([]);
+    expect(toOrderView(cancelled).totals).toMatchObject({
+      knownSubtotalCents: 40_000,
+      historicalOnly: true,
+    });
+  });
+
+  it('el contrato no admite un cancelado con entregas o preparación', () => {
+    for (const order of [prepare(newOrder(), { 0: 1 }), deliver(newOrder(), { 0: 1 })]) {
+      expect(orderSchema.safeParse({ ...order, status: 'cancelled' }).success).toBe(false);
+    }
   });
 
   it('cancela solo si se rechazan todas las unidades', () => {
@@ -154,6 +168,7 @@ describe('estados del pedido', () => {
   it.each([
     ['entregado', () => reject(deliver(newOrder(), { 0: 3 }), 'pending', 2)],
     ['cancelado', () => done(change(newOrder(), 'cancelled'))],
+    ['anulado por rechazo total', () => reject(reject(newOrder(), 'pending', 2), 'available', 3)],
   ])('un pedido %s es de solo lectura', (_label, build) => {
     const order = build();
     const itemId = item(order).id;
@@ -176,7 +191,7 @@ describe('estados del pedido', () => {
       removeItem(order, { itemId }, context),
       applyItemOperation(order, { type: 'accept_wait', itemId, quantity: 1 }, context),
       prepareDelivery(order, draft, context),
-      updatePreparedDelivery(order, { deliveryId, ...draft }, context),
+      updatePreparedDelivery(order, { deliveryId, ...draft, deliveryAddress: null }, context),
       discardPreparedDelivery(order, { deliveryId }, context),
     ];
     for (const result of results) rejects(result, 'ORDER_CLOSED');

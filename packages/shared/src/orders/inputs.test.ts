@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_AMOUNT_CENTS, MAX_ITEMS, MAX_QUANTITY } from './catalog.ts';
 import * as inputs from './inputs.ts';
+import { orderInput, shampoo } from './test-support.ts';
 
 const { createOrderSchema, itemOperationSchema, statusChangeSchema, updateItemSchema } = inputs;
-import { orderInput, shampoo } from './test-support.ts';
 
 const parse = (overrides: Record<string, unknown> = {}) =>
   createOrderSchema.safeParse({ ...orderInput, ...overrides });
@@ -11,14 +12,35 @@ const errorPaths = (result: ReturnType<typeof parse>) =>
   result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
 
 describe('createOrderSchema', () => {
-  it.each(['6670000000', '667 000 0000', '(667) 000-0000', '+52 667.000.0000', '+526670000000'])(
+  it.each([
+    '6670000000',
+    '667 000 0000',
+    '(667) 000-0000',
+    '+52 667.000.0000',
+    '+526670000000',
+    '+52 1 667 000 0000',
+    '+52 1 (667) 000-0000',
+    '+5216670000000',
+  ])(
     'normaliza el teléfono %s',
     (customerPhone) => {
       expect(parse({ customerPhone }).data?.customerPhone).toBe('6670000000');
     },
   );
 
-  it.each(['', '667000000', '66700000000', '+1 667 000 0000', '667000000a'])(
+  it.each([
+    '',
+    '667000000',
+    '66700000000',
+    '+1 667 000 0000',
+    '667000000a',
+    '+52 667 000 000',
+    '+52 1 667 000 000',
+    '+52 1 667 000 00000',
+    '+52 2 667 000 0000',
+    '521 667 000 0000',
+    '1667000000',
+  ])(
     'rechaza el teléfono "%s"',
     (customerPhone) => {
       expect(errorPaths(parse({ customerPhone }))).toEqual(['customerPhone']);
@@ -57,6 +79,32 @@ describe('createOrderSchema', () => {
     expect(errorPaths(parse({ items: [{ ...shampoo, [field]: value }] }))).toContain(
       `items.0.${field}`,
     );
+  });
+
+  it('aplica los límites individuales y admite justo el máximo', () => {
+    const line = {
+      ...shampoo,
+      requestedQuantity: MAX_QUANTITY,
+      availableQuantity: MAX_QUANTITY,
+      unitPriceCents: MAX_AMOUNT_CENTS,
+    };
+    const lines = (count: number) => Array.from({ length: count }, () => line);
+    expect(parse({ items: lines(MAX_ITEMS) }).success).toBe(true);
+    expect(errorPaths(parse({ items: lines(MAX_ITEMS + 1) }))).toEqual(['items']);
+    expect(
+      errorPaths(parse({ items: [{ ...line, requestedQuantity: MAX_QUANTITY + 1 }] })),
+    ).toEqual(['items.0.requestedQuantity']);
+    expect(
+      errorPaths(parse({ items: [{ ...line, unitPriceCents: MAX_AMOUNT_CENTS + 1 }] })),
+    ).toEqual(['items.0.unitPriceCents']);
+    const delivery = {
+      items: [{ orderItemId: '00000000-0000-4000-8000-000000000001', quantity: 1 }],
+      paymentAgreement: null,
+    };
+    const shipping = (shippingCostCents: number) =>
+      inputs.prepareDeliverySchema.safeParse({ ...delivery, shippingCostCents }).success;
+    expect(shipping(MAX_AMOUNT_CENTS)).toBe(true);
+    expect(shipping(MAX_AMOUNT_CENTS + 1)).toBe(false);
   });
 
   it('distingue precio desconocido de precio cero', () => {

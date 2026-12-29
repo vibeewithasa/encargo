@@ -4,7 +4,9 @@ import {
   DELIVERY_PREFERENCES,
   FULFILLMENT_MODES,
   MAX_AMOUNT_CENTS,
+  MAX_NAME_LENGTH,
   MAX_QUANTITY,
+  MAX_TEXT_LENGTH,
   PAYMENT_AGREEMENTS,
 } from './catalog.ts';
 
@@ -29,7 +31,7 @@ export const positiveQuantitySchema = quantityFrom(1, 'La cantidad debe ser al m
 export const amountSchema = z
   .int({ error: 'El importe debe ser un número entero de centavos.' })
   .min(0, { error: 'El importe no puede ser negativo.' })
-  .max(MAX_AMOUNT_CENTS, { error: 'El importe es demasiado grande.' })
+  .max(MAX_AMOUNT_CENTS, { error: 'El importe no puede superar 1 000 000 MXN.' })
   .nullable();
 
 export const dateSchema = z.iso.date({ error: 'La fecha debe tener el formato AAAA-MM-DD.' });
@@ -43,22 +45,32 @@ function requiredText(required: string, maximum: number) {
     .max(maximum, { error: `Usa como máximo ${maximum} caracteres.` });
 }
 
-export const customerNameSchema = requiredText('El nombre del cliente es obligatorio.', 120);
-export const productNameSchema = requiredText('El nombre del producto es obligatorio.', 120);
+export const customerNameSchema = requiredText(
+  'El nombre del cliente es obligatorio.',
+  MAX_NAME_LENGTH,
+);
+export const productNameSchema = requiredText(
+  'El nombre del producto es obligatorio.',
+  MAX_NAME_LENGTH,
+);
 
 /** Texto opcional: vacío se normaliza a `null`. */
 export const optionalTextSchema = z
   .string({ error: 'El valor debe ser texto.' })
   .trim()
-  .max(500, { error: 'Usa como máximo 500 caracteres.' })
+  .max(MAX_TEXT_LENGTH, { error: `Usa como máximo ${MAX_TEXT_LENGTH} caracteres.` })
   .transform((value) => (value === '' ? null : value))
   .nullable();
 
-/** Teléfono mexicano: se guardan los 10 dígitos; admite `+52` y separadores habituales. */
+/**
+ * Teléfono mexicano: se guardan los 10 dígitos nacionales, así `+52` y el antiguo `+52 1` dan la
+ * misma identidad. Ningún número nacional empieza por 0 o 1; exigirlo evita aceptar como válido
+ * un `+52 1` al que le falta un dígito.
+ */
 export const phoneSchema = z
   .string({ error: 'El teléfono es obligatorio.' })
-  .overwrite((value) => value.replace(/[\s().-]/g, '').replace(/^\+52(?=\d{10}$)/, ''))
-  .regex(/^\d{10}$/, { error: 'Escribe un teléfono mexicano de 10 dígitos (admite +52).' });
+  .overwrite((value) => value.replace(/[\s().-]/g, '').replace(/^\+521?(?=\d{10}$)/, ''))
+  .regex(/^[2-9]\d{9}$/, { error: 'Escribe un teléfono mexicano de 10 dígitos (admite +52).' });
 
 export const fulfillmentModeSchema = z.enum(FULFILLMENT_MODES, {
   error: 'Elige recogida en tienda o reparto local.',

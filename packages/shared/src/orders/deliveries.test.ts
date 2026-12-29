@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { deliveredQuantity } from './calculations.ts';
-import { PAYMENT_AGREEMENTS } from './catalog.ts';
+import { deliveredQuantity, toOrderView } from './calculations.ts';
+import { MAX_AMOUNT_CENTS, PAYMENT_AGREEMENTS } from './catalog.ts';
 import {
   confirmDelivery,
   discardPreparedDelivery,
   prepareDelivery,
   updatePreparedDelivery,
 } from './delivery-operations.ts';
-import { orderSchema } from './entities.ts';
+import { orderSchema, orderViewSchema, type Order } from './entities.ts';
 import type { PrepareDeliveryInput } from './inputs.ts';
 import { prepareDeliverySchema } from './inputs.ts';
 import { applyItemOperation, updateOrder } from './order-operations.ts';
@@ -19,6 +19,7 @@ import {
   dye,
   item,
   newOrder,
+  orderInput,
   prepare,
   preparedId,
   rejects,
@@ -93,7 +94,7 @@ describe('preparación', () => {
     const updated = done(
       updatePreparedDelivery(
         prepared,
-        { deliveryId, ...draft(item(prepared).id, 2) },
+        { deliveryId, ...draft(item(prepared).id, 2), deliveryAddress: null },
         context,
       ),
     );
@@ -107,7 +108,7 @@ describe('preparación', () => {
     rejects(
       updatePreparedDelivery(
         delivered,
-        { deliveryId, ...draft(item(delivered).id, 2) },
+        { deliveryId, ...draft(item(delivered).id, 2), deliveryAddress: null },
         context,
       ),
       'DELIVERY_NOT_FOUND',
@@ -213,5 +214,110 @@ describe('envío y acuerdo de pago', () => {
     expect(second.deliveries.map((delivery) => delivery.shippingCostCents)).toEqual([5_000, 9_000]);
     expect(second.deliveries[0]).toEqual(first.deliveries[0]);
     expect(first.deliveries).toHaveLength(1);
+  });
+
+  it('suma los envíos por encima del límite individual, sin contar los desconocidos', () => {
+    let order = deliver(newOrder(), { 0: 1 }, 'business_collects_all', MAX_AMOUNT_CENTS);
+    order = deliver(order, { 0: 1 }, 'business_collects_all', MAX_AMOUNT_CENTS);
+    order = deliver(order, { 0: 1 }, 'courier_collects_shipping');
+    expect(orderViewSchema.parse(toOrderView(order)).totals).toMatchObject({
+      knownShippingCostCents: 2 * MAX_AMOUNT_CENTS,
+      unknownShippingCount: 1,
+      historicalOnly: false,
+    });
+  });
+});
+
+describe('dirección por entrega', () => {
+  const original = orderInput.deliveryAddress;
+  const other = 'Camino Ficticio 9, campo de prueba';
+
+  const moveTo = (order: Order, deliveryAddress: string) => {
+    const { customerName, customerPhone, fulfillmentMode, deliveryPreference, notes } = order;
+    return updateOrder(
+      order,
+      {
+        customerName,
+        customerPhone,
+        fulfillmentMode,
+        deliveryPreference,
+        deliveryAddress,
+        notes,
+      },
+      context,
+    );
+  };
+
+  const correct = (order: Order, deliveryAddress: string | null) =>
+    updatePreparedDelivery(
+      order,
+      {
+        deliveryId: preparedId(order),
+        ...draft(item(order).id, 1),
+        paymentAgreement: 'courier_collects_shipping',
+        deliveryAddress,
+      },
+      context,
+    );
+
+  it('copia la del pedido y la conserva en lo ya entregado', () => {
+    const first = deliver(newOrder(), { 0: 1 });
+    const second = deliver(done(moveTo(first, other)), { 0: 1 });
+    expect(second.deliveries.map((delivery) => delivery.deliveryAddress)).toEqual([
+      original,
+      other,
+    ]);
+    expect(second.deliveries[0]).toEqual(first.deliveries[0]);
+  });
+
+  it('no cambia la del pedido mientras una preparación apunte a otra', () => {
+    const prepared = prepare(newOrder(), { 0: 1 });
+    rejects(moveTo(prepared, other), 'PREPARED_DELIVERY_CONFLICT');
+    done(moveTo(prepared, original));
+
+    const corrected = done(correct(prepared, other));
+    expect(done(moveTo(corrected, other)).deliveries[0]?.deliveryAddress).toBe(other);
+
+    const discarded = done(
+      discardPreparedDelivery(prepared, { deliveryId: preparedId(prepared) }, context),
+    );
+    done(moveTo(discarded, other));
+  });
+
+  it('exige dirección para confirmar un reparto', () => {
+    const blank = done(correct(prepare(newOrder(), { 0: 1 }), ' '));
+    rejects(confirm(blank), 'DELIVERY_ADDRESS_REQUIRED');
+    const completed = deliver(newOrder(), { 0: 1 });
+    expect(
+      orderSchema.safeParse({
+        ...completed,
+        deliveries: [{ ...completed.deliveries[0], deliveryAddress: null }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('queda en null en la recogida aunque el pedido tenga dirección', () => {
+    const order = newOrder({ fulfillmentMode: 'store_pickup' });
+    const prepared = prepare(order, { 0: 1 }, null);
+    expect(prepared.deliveries[0]?.deliveryAddress).toBeNull();
+    rejects(
+      updatePreparedDelivery(
+        prepared,
+        {
+          deliveryId: preparedId(prepared),
+          ...draft(item(prepared).id, 1),
+          deliveryAddress: other,
+        },
+        context,
+      ),
+      'SHIPPING_NOT_APPLICABLE',
+    );
+  });
+
+  it('no la admite como entrada al preparar', () => {
+    const input = draft(item(newOrder()).id, 1);
+    expect(prepareDeliverySchema.safeParse({ ...input, deliveryAddress: other }).success).toBe(
+      false,
+    );
   });
 });

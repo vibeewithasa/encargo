@@ -8,10 +8,10 @@ import type {
   PrepareDeliveryInput,
   UpdateDeliveryInput,
 } from './inputs.ts';
-import { completenessError, lineError, shippingError } from './rules.ts';
+import { completenessError, destinationOf, lineError, shippingError } from './rules.ts';
 
-const draftError = (order: Order, input: PrepareDeliveryInput) =>
-  lineError(order, input.items) ?? shippingError(order.fulfillmentMode, input, false);
+const draftError = (order: Order, delivery: Delivery) =>
+  lineError(order, delivery.items) ?? shippingError(order.fulfillmentMode, delivery, false);
 
 export function prepareDelivery(
   order: Order,
@@ -20,14 +20,15 @@ export function prepareDelivery(
 ): DomainResult {
   if (isClosed(order)) return failure('ORDER_CLOSED');
   if (preparedDelivery(order)) return failure('PREPARED_DELIVERY_EXISTS');
-  const error = draftError(order, input);
-  if (error) return failure(error);
   const delivery: Delivery = {
     ...input,
     id: context.newId(),
     orderId: order.id,
     deliveredAt: null,
+    deliveryAddress: destinationOf(order),
   };
+  const error = draftError(order, delivery);
+  if (error) return failure(error);
   return commit({ ...order, deliveries: [...order.deliveries, delivery] }, context);
 }
 
@@ -40,7 +41,7 @@ export function updatePreparedDelivery(
   const { deliveryId, ...fields } = input;
   const prepared = preparedDelivery(order);
   if (prepared?.id !== deliveryId) return failure('DELIVERY_NOT_FOUND');
-  const error = draftError(order, fields);
+  const error = draftError(order, { ...prepared, ...fields });
   if (error) return failure(error);
 
   const linesChanged =

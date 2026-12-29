@@ -16,7 +16,7 @@ import type {
   UpdateItemInput,
   UpdateOrderInput,
 } from './inputs.ts';
-import { completenessError, deriveStatus } from './rules.ts';
+import { completenessError, deriveStatus, destinationOf } from './rules.ts';
 
 function newItem(input: CreateItemInput, orderId: string, context: DomainContext): OrderItem {
   const { availableQuantity: available, ...fields } = input;
@@ -56,7 +56,14 @@ export function updateOrder(
   if (changesMode && order.deliveries.some((delivery) => delivery.deliveredAt !== null)) {
     return failure('MODE_LOCKED');
   }
-  return commit({ ...order, ...input }, context);
+  const next = { ...order, ...input };
+  // Un cambio de destino no pisa la preparación: hay que corregirla o descartarla antes.
+  const prepared = preparedDelivery(order);
+  const destination = destinationOf(next);
+  if (prepared && destination !== destinationOf(order) && destination !== prepared.deliveryAddress) {
+    return failure('PREPARED_DELIVERY_CONFLICT');
+  }
+  return commit(next, context);
 }
 
 export function addItem(
@@ -74,9 +81,15 @@ const replaceItem = (order: Order, item: OrderItem): Order => ({
   items: order.items.map((current) => (current.id === item.id ? item : current)),
 });
 
+/** Encargadas, rechazadas o entregadas: unidades que una edición no puede hacer desaparecer. */
+const hasTracking = (order: Order, item: OrderItem): boolean =>
+  item.orderedQuantity > 0 ||
+  item.rejectedQuantity > 0 ||
+  deliveredQuantity(order.deliveries, item.id) > 0;
+
 /**
- * Edición general de un producto. Las unidades nuevas quedan pendientes; las que se quitan salen
- * de pendientes, luego de encargadas y por último de disponibles.
+ * Edición general de un producto. Las unidades nuevas quedan pendientes. Solo se puede reducir lo
+ * solicitado en líneas sin seguimiento: salen primero de pendientes y después de disponibles.
  */
 export function updateItem(
   order: Order,
@@ -93,24 +106,13 @@ export function updateItem(
     return failure('PRICE_LOCKED');
   }
   if (delivered > 0 && fields.name !== item.name) return failure('NAME_LOCKED');
-  if (fields.requestedQuantity < delivered + item.rejectedQuantity) {
-    return failure('QUANTITY_BELOW_COMMITTED');
-  }
 
-  let { pendingQuantity, orderedQuantity } = item;
   const change = fields.requestedQuantity - item.requestedQuantity;
-  if (change > 0) {
-    pendingQuantity += change;
-  } else {
-    const fromPending = Math.min(pendingQuantity, -change);
-    pendingQuantity -= fromPending;
-    orderedQuantity -= Math.min(orderedQuantity, -change - fromPending);
-  }
+  if (change < 0 && hasTracking(order, item)) return failure('QUANTITY_REDUCTION_BLOCKED');
+  // Lo que no salga de pendientes sale de disponibles, que es una cantidad calculada.
+  const pendingQuantity = Math.max(0, item.pendingQuantity + change);
 
-  return commit(
-    replaceItem(order, { ...item, ...fields, pendingQuantity, orderedQuantity }),
-    context,
-  );
+  return commit(replaceItem(order, { ...item, ...fields, pendingQuantity }), context);
 }
 
 export function removeItem(
@@ -121,9 +123,7 @@ export function removeItem(
   if (isClosed(order)) return failure('ORDER_CLOSED');
   const item = order.items.find((current) => current.id === itemId);
   if (!item) return failure('ITEM_NOT_FOUND');
-  if (item.rejectedQuantity > 0 || deliveredQuantity(order.deliveries, itemId) > 0) {
-    return failure('ITEM_HAS_HISTORY');
-  }
+  if (hasTracking(order, item)) return failure('ITEM_HAS_HISTORY');
   if (order.items.length === 1) return failure('LAST_ITEM');
   return commit({ ...order, items: order.items.filter((current) => current.id !== itemId) }, context);
 }
@@ -177,19 +177,16 @@ export function applyItemOperation(
   );
 }
 
-/** Cancelar es rechazar todo lo restante; solo antes de la primera entrega. */
+/**
+ * Solo antes de la primera entrega. Las cantidades no se tocan: quedan como registro histórico y
+ * el pedido pasa a solo lectura.
+ */
 function cancelOrder(order: Order, context: DomainContext): DomainResult {
   if (order.deliveries.some((delivery) => delivery.deliveredAt !== null)) {
     return failure('CANCEL_AFTER_DELIVERY');
   }
   if (preparedDelivery(order)) return failure('PREPARED_DELIVERY_CONFLICT');
-  const items = order.items.map((item) => ({
-    ...item,
-    pendingQuantity: 0,
-    orderedQuantity: 0,
-    rejectedQuantity: item.requestedQuantity,
-  }));
-  return commit({ ...order, items }, context);
+  return commit({ ...order, status: 'cancelled' }, context);
 }
 
 const STAGE_CHANGES: Partial<Record<Order['status'], readonly Order['status'][]>> = {

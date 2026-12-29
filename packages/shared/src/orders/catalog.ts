@@ -57,7 +57,13 @@ export const PAYMENT_AGREEMENT_LABELS: Record<PaymentAgreement, string> = {
     'El repartidor adelanta los productos al negocio y cobra productos y envío al cliente',
 };
 
-/** Límites de cordura: mantienen los totales dentro de enteros seguros. */
+// Límites de entrada. Ninguno se aplica a los totales acumulados.
+
+/** Unidades por línea de producto (y por tanto en cada cantidad que sale de ella). */
 export const MAX_QUANTITY = 10_000;
+/** Cada precio unitario y cada costo de envío individual: 1 000 000 MXN. */
 export const MAX_AMOUNT_CENTS = 100_000_000;
+/** Productos por pedido. */
 export const MAX_ITEMS = 100;
+export const MAX_NAME_LENGTH = 120;
+export const MAX_TEXT_LENGTH = 500;
