@@ -3,15 +3,23 @@
  * historial de lo entregado, que solo se lee, y la cancelación.
  */
 import {
+  ORDER_STATUS_LABELS,
   preparedDelivery,
   type Delivery,
   type DomainErrorCode,
   type OrderView,
   type StatusChangeInput,
 } from '@encargo/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon.tsx';
-import { useStatusChange, useSubmitOnce } from '../api.ts';
+import {
+  isRejection,
+  useMarkReady,
+  useOrderWrites,
+  useStatusChange,
+  useSubmitOnce,
+} from '../api.ts';
 import { Section } from '../form/GeneralFields.tsx';
 import { formatDay, formatTime } from '../format.ts';
 import { DeliveryContent } from './DeliveryContent.tsx';
@@ -22,6 +30,7 @@ import {
   DiscardDeliveryDialog,
   type DeliveryDialogProps,
 } from './DeliveryDialogs.tsx';
+import { orderKey, orderLock } from '../optimistic.ts';
 import { canPrepare, confirmationBlockers, statusOptions } from './limits.ts';
 
 const TITLE_ID = 'deliveries-title';
@@ -53,14 +62,18 @@ function Prepared({
   order,
   delivery,
   onPick,
+  onReady,
   onStage,
 }: {
   order: OrderView;
   delivery: Delivery;
   onPick: (action: 'edit' | 'confirm' | 'discard') => void;
+  onReady: () => void;
   onStage: (message: string) => void;
 }) {
   const change = useSubmitOnce(useStatusChange(order.id));
+  const { writing, lock } = useOrderWrites(order.id);
+  const locked = Boolean(lock);
   const blockers = confirmationBlockers(order, delivery.id);
   const options = statusOptions(order);
   const delivered = order.deliveries.some(({ deliveredAt }) => deliveredAt !== null);
@@ -71,13 +84,19 @@ function Prepared({
         key={status}
         type="button"
         className="button"
-        aria-disabled={change.busy}
-        onClick={() =>
+        aria-disabled={status === 'ready' ? writing || locked : change.busy || locked}
+        onClick={() => {
+          if (status === 'ready') {
+            if (writing || locked) return;
+            // El botón va a desaparecer: el foco pasa antes a algo que se queda.
+            document.getElementById(PREPARED_ID)?.focus();
+            return onReady();
+          }
           change.send({ status }, () => {
             onStage(done);
             document.getElementById(PREPARED_ID)?.focus();
-          })
-        }
+          });
+        }}
       >
         {label}
       </button>
@@ -120,13 +139,23 @@ function Prepared({
       )}
       <div className="flex flex-wrap items-start gap-2">
         {blockers.length === 0 && (
-          <button type="button" className="button button-primary" onClick={() => onPick('confirm')}>
+          <button
+            type="button"
+            className="button button-primary"
+            aria-disabled={locked}
+            onClick={() => onPick('confirm')}
+          >
             Confirmar entrega
           </button>
         )}
         {stage(ready)}
         {stage(outForDelivery)}
-        <button type="button" className="button" onClick={() => onPick('edit')}>
+        <button
+          type="button"
+          className="button"
+          aria-disabled={locked}
+          onClick={() => onPick('edit')}
+        >
           Editar entrega
         </button>
         <details className="group basis-full">
@@ -142,7 +171,12 @@ function Prepared({
           </summary>
           <div className="motion-enter flex flex-wrap gap-2 pt-2">
             {stage(preparing)}
-            <button type="button" className="button button-danger" onClick={() => onPick('discard')}>
+            <button
+              type="button"
+              className="button button-danger"
+              aria-disabled={locked}
+              onClick={() => onPick('discard')}
+            >
               Descartar entrega
             </button>
           </div>
@@ -167,11 +201,73 @@ function preparationNote(order: OrderView) {
   return undefined;
 }
 
-function CancelOrder({ order, onPick }: { order: OrderView; onPick: () => void }) {
+/** Cómo va el último «Marcar como listo». No depende de que siga habiendo botón ni preparación. */
+function ReadyFailure({
+  order,
+  error,
+  unverified,
+  onCheck,
+}: {
+  order: OrderView;
+  error: Error;
+  unverified: boolean;
+  onCheck: () => void;
+}) {
+  const rejected = isRejection(error);
+  if (!rejected && !unverified && order.status === 'ready') {
+    return (
+      <p role="status" className="text-tone-success text-sm font-semibold">
+        No llegó la confirmación, pero el servidor muestra el pedido como Listo.
+      </p>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      className="motion-enter border-line border-l-tone-danger rounded-control space-y-2 border border-l-4 p-3 text-sm"
+    >
+      <p className="text-tone-danger font-semibold">
+        {/* Sin comprobar no se repite el mensaje del fallo: invita a reintentar. */}
+        {unverified
+          ? 'No se pudo confirmar el estado.'
+          : `No se pudo cambiar el estado. ${error.message}`}
+      </p>
+      {unverified && (
+        <>
+          <p>
+            No sabemos si el servidor llegó a guardarlo. Revisa tu conexión y compruébalo antes de
+            repetirlo.
+          </p>
+          <button type="button" className="button" onClick={onCheck}>
+            Comprobar estado
+          </button>
+        </>
+      )}
+      {!rejected && !unverified && (
+        <p className="text-muted">El estado que ves se ha vuelto a leer del servidor.</p>
+      )}
+    </div>
+  );
+}
+
+function CancelOrder({
+  order,
+  locked,
+  onPick,
+}: {
+  order: OrderView;
+  locked: boolean;
+  onPick: () => void;
+}) {
   const { cancelled, cancelBlocker } = statusOptions(order);
   if (cancelled) {
     return (
-      <button type="button" className="button button-danger" onClick={onPick}>
+      <button
+        type="button"
+        className="button button-danger"
+        aria-disabled={locked}
+        onClick={onPick}
+      >
         Cancelar pedido
       </button>
     );
@@ -200,6 +296,40 @@ export function DeliveriesSection({
   const prepared = preparedDelivery(order);
   const completed = order.deliveries.filter(({ deliveredAt }) => deliveredAt !== null);
   const note = !closed && !prepared ? preparationNote(order) : undefined;
+  const ready = useMarkReady(order.id);
+  const { lock } = useOrderWrites(order.id);
+  const locked = Boolean(lock);
+  const client = useQueryClient();
+
+  let progress: string | undefined;
+  if (ready.last?.status === 'pending') {
+    progress = ready.last.context?.failed
+      ? 'Comprobando el estado en el servidor…'
+      : 'Guardando estado…';
+  }
+  let outcome = notice;
+  const saved = ready.last?.status === 'success' ? ready.last.data?.status : undefined;
+  if (saved && saved === order.status) {
+    outcome =
+      saved === 'ready'
+        ? 'Pedido marcado como listo.'
+        : `El servidor dejó el pedido en ${ORDER_STATUS_LABELS[saved]}.`;
+  }
+
+  async function check() {
+    await client.refetchQueries({ queryKey: orderKey(order.id) });
+    // El botón desaparece al resolverse la duda: el foco pasa a algo que se queda.
+    if (orderLock(client, order.id)) return;
+    (document.getElementById(PREPARED_ID) ?? document.getElementById(TITLE_ID))?.focus();
+  }
+
+  // Si falló y la preparación ya no existe, el foco se habría quedado sin sitio.
+  const failed = ready.last?.status === 'error';
+  useEffect(() => {
+    if (failed && document.activeElement === document.body) {
+      document.getElementById(TITLE_ID)?.focus();
+    }
+  }, [failed]);
 
   // Tras guardar, el botón usado puede haber desaparecido. Se hace después de cerrar el diálogo,
   // que antes devuelve el foco a quien lo abrió.
@@ -210,6 +340,8 @@ export function DeliveriesSection({
   }, [open]);
 
   const pick = (next: Open) => {
+    if (locked) return;
+    ready.dismiss();
     setNotice('');
     setOpen(next);
   };
@@ -246,22 +378,49 @@ export function DeliveriesSection({
       action={
         !closed &&
         canPrepare(order) && (
-          <button type="button" className="button" onClick={() => pick({ action: 'prepare' })}>
+          <button
+            type="button"
+            className="button"
+            aria-disabled={locked}
+            onClick={() => pick({ action: 'prepare' })}
+          >
             Preparar entrega
           </button>
         )
       }
     >
-      <p role="status" className="text-tone-success text-sm font-semibold empty:hidden">
-        {notice}
+      <p role="status" className="text-sm font-semibold empty:hidden">
+        {progress ? (
+          <span className="text-muted inline-flex items-center gap-1.5">
+            <span className="bg-accent size-1.5 rounded-full motion-safe:animate-pulse" />
+            {progress}
+          </span>
+        ) : (
+          outcome && <span className="text-tone-success">{outcome}</span>
+        )}
       </p>
+      {ready.last?.status === 'error' && ready.last.error && (
+        <ReadyFailure
+          order={order}
+          error={ready.last.error}
+          unverified={lock === 'unverified'}
+          onCheck={() => void check()}
+        />
+      )}
       {note && <p className="text-muted text-sm">{note}</p>}
       {prepared && !closed && (
         <Prepared
           order={order}
           delivery={prepared}
           onPick={(action) => pick({ action, delivery: prepared })}
-          onStage={setNotice}
+          onReady={() => {
+            setNotice('');
+            ready.markReady();
+          }}
+          onStage={(message) => {
+            ready.dismiss();
+            setNotice(message);
+          }}
         />
       )}
       {completed.length > 0 ? (
@@ -284,7 +443,11 @@ export function DeliveriesSection({
       )}
       {!closed && (
         <div className="border-line border-t pt-4">
-          <CancelOrder order={order} onPick={() => pick({ action: 'cancel' })} />
+          <CancelOrder
+            order={order}
+            locked={locked}
+            onPick={() => pick({ action: 'cancel' })}
+          />
         </div>
       )}
       {open && renderDialog(open)}

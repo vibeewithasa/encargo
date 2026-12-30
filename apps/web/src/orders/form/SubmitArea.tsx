@@ -6,6 +6,7 @@ export function SubmitArea({
   label,
   busyLabel,
   busy,
+  blocked,
   invalid,
   failure,
   success,
@@ -16,6 +17,8 @@ export function SubmitArea({
   label: string;
   busyLabel: string;
   busy: boolean;
+  /** Por qué todavía no se puede enviar. */
+  blocked?: string | undefined;
   invalid: boolean;
   failure: string | undefined;
   success?: string | undefined;
@@ -49,13 +52,14 @@ export function SubmitArea({
         {/* `aria-disabled`: mientras se envía conserva el foco; el segundo envío se ignora. */}
         <button
           type="submit"
-          aria-disabled={busy}
+          aria-disabled={busy || Boolean(blocked)}
           className={`button ${danger ? 'button-danger' : 'button-primary'}`}
         >
           {busy ? busyLabel : label}
         </button>
         {children}
       </div>
+      {blocked && <p className="text-muted text-sm">{blocked}</p>}
     </div>
   );
 }
