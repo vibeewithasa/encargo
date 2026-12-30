@@ -3,8 +3,8 @@
 MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: contratos y reglas del
 pedido en [`packages/shared`](packages/shared/README.md), persistencia y **API REST** de pedidos en
 `apps/api`, y en `apps/web` el **listado de pedidos** con búsqueda, filtros, paginación y tema claro u
-oscuro, el **alta** de pedidos y su **detalle**, con edición de datos generales y **gestión de los
-productos**. Preparar y confirmar entregas y cambiar estados se hace todavía por la API.
+oscuro, el **alta** de pedidos y su **detalle**, con edición de datos generales y gestión de
+**productos, entregas y estados**.
 
 ## Requisitos
 
@@ -79,7 +79,7 @@ Si ya tienes `pnpm` en el PATH puedes escribir `pnpm` en lugar de `corepack pnpm
 |---|---|
 | `/pedidos` | Listado; `/` redirige aquí |
 | `/pedidos/nuevo` | Alta de un pedido con uno o más productos |
-| `/pedidos/:id/editar` | Detalle del pedido, sus productos y sus datos generales |
+| `/pedidos/:id/editar` | Detalle del pedido: productos, entregas, estado y datos generales |
 | `/estado` | Diagnóstico: la web llega a la API y la API a PostgreSQL |
 
 El listado usa en la URL los mismos parámetros que la API (`q`, `status`, `fulfillmentMode`, `page`),
@@ -131,6 +131,34 @@ y se guarda por su cuenta: «Guardar cambios» solo afecta a los datos generales
   se reintenta sola, y lo escrito se conserva si falla.
 - «Fecha vencida» es solo un aviso de pantalla: la fecha estimada ya pasó y siguen faltando unidades.
   El dominio no define retrasos.
+
+### Entregas y estados de un pedido
+
+Desde la sección Entregas del detalle. Preparar no entrega nada: las cantidades solo cuentan como
+entregadas al confirmar, y una entrega completada ya no cambia.
+
+| En pantalla | Petición | Cuándo se ofrece |
+|---|---|---|
+| Preparar entrega | `prepare_delivery` | Hay unidades disponibles y no hay otra preparada |
+| Editar entrega | `update_prepared_delivery` | Hay una preparada |
+| Descartar entrega | `discard_prepared_delivery` | Hay una preparada |
+| Confirmar entrega | `confirm_delivery` | Nada lo impide; si algo falta, se enumera |
+| Marcar como listo | `PATCH …/status`: `ready` | En preparación, antes de la primera entrega |
+| Iniciar reparto | `out_for_delivery` | Listo, solo reparto local |
+| Volver a preparación | `preparing` | Listo o En reparto |
+| Cancelar pedido | `cancelled` | Sin entregas y sin preparación |
+
+- «En preparación» no se elige: el pedido pasa a ese estado al preparar una entrega.
+- En reparto local, cada entrega guarda su dirección, costo de envío y acuerdo de pago. Un costo
+  vacío es desconocido, no cero.
+- La dirección se copia del pedido al preparar y puede corregirse en la entrega.
+- Confirmar y cancelar piden confirmación, porque no se pueden deshacer.
+- Los impedimentos salen de preguntar al dominio
+  (`apps/web/src/orders/deliveries/limits.ts`); la API vuelve a decidir siempre.
+
+Ver el fallo y la conservación de lo escrito: con la web abierta, detener la API (o bloquear
+`/api/orders/*/actions` en las herramientas del navegador) e intentar preparar una entrega. La prueba
+`orders-deliveries.spec.ts` lo automatiza.
 
 ### Esperas y errores
 
@@ -261,9 +289,9 @@ compose.yaml     PostgreSQL 18
 
 ## Limitaciones actuales
 
-- La interfaz no gestiona todavía entregas ni estados. No hay autenticación.
-- Las unidades de una entrega preparada no se pueden rechazar ni quitar desde la interfaz: corregir o
-  descartar la preparación se hace por la API.
+- No hay autenticación.
+- Todavía no hay actualización optimista: cada cambio espera la respuesta de la API.
+- No se registran pagos, cobros ni repartidores: el acuerdo de pago es solo informativo.
 - Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
   el último guardado.
 - Salir de un formulario con cambios sin guardar no pide confirmación.
@@ -274,7 +302,7 @@ compose.yaml     PostgreSQL 18
   temporal).
 - Con PostgreSQL caído, las rutas de pedidos responden 500; solo `/api/health` lo distingue con 503.
 - La búsqueda recorre las tablas sin índices de texto: suficiente para el volumen de un MVP.
-- Un POST repetido crea otro pedido: no hay claves de idempotencia.
+- No hay claves de idempotencia: repetir un envío cuya respuesta se perdió puede duplicarlo.
 - El historial de entregas completadas lo protege la capa de persistencia, no un trigger.
 - Si una ejecución de `e2e` se interrumpe a la fuerza, puede quedar su base `encargo_test_e2e_*`.
 - No hay configuración de despliegue ni integración continua. `build` solo genera la web.
