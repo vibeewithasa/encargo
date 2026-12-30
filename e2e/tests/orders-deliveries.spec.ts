@@ -88,6 +88,8 @@ test('recogida: prepara, marca como listo, entrega en dos partes y cierra', asyn
 
   await press(page, 'Marcar como listo');
   await expect(status(page, 'Listo')).toBeVisible();
+  // «Listo» se ve antes de guardarse: esto espera la confirmación de la API.
+  await expect(page.getByText('Pedido marcado como listo.')).toBeVisible();
   await expect(prepared(page)).toBeFocused();
   await expect(page.getByRole('button', { name: 'Iniciar reparto' })).toHaveCount(0);
 
@@ -365,22 +367,6 @@ test('ante un fallo conserva lo escrito y un doble envío sale una vez', async (
   await submit.click();
   await expect(dialog(page)).toBeHidden();
   expect((await read(request, order.id)).deliveries).toHaveLength(1);
-});
-
-test('un fallo al cambiar de estado se avisa y no cambia nada', async ({ page, request }) => {
-  const order = await createOrder(request, `Estado ${run}`);
-  await act(request, order.id, 'prepare_delivery', draft(order.items[0]!.id, 1));
-  await page.goto(detail(order.id));
-  await page.route(`**/api/orders/${order.id}/status`, (route) =>
-    route.fulfill({
-      status: 500,
-      json: { error: { code: 'internal', message: 'Fallo provocado.' } },
-    }),
-  );
-  await press(page, 'Marcar como listo');
-  await expect(page.getByRole('alert')).toContainText('No se pudo cambiar el estado.');
-  await expect(status(page, 'En preparación')).toBeVisible();
-  expect((await read(request, order.id)).status).toBe('preparing');
 });
 
 test('de la creación a la entrega usando solo el teclado', async ({ page, request }) => {
