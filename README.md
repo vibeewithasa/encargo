@@ -181,6 +181,19 @@ también «Marcar como listo» desde **En reparto**.
 - Una respuesta que llega tarde no pisa una versión más reciente ya leída.
 - Nada se reintenta solo: ni el cambio ni ninguna otra escritura.
 
+#### Continuar sin confirmar
+
+Hay dudas que no se resuelven solas: la petición nunca llegó y «Listo» ya no se puede repetir, o la
+API rechaza la repetición. Para que el pedido no quede detenido hasta cerrar la pestaña, después de
+«Comprobar estado» aparece **Continuar sin confirmar**.
+
+- Solo se ofrece si esa comprobación, una petición nueva a la API para ese pedido, salió bien y aun
+  así no se sabe el resultado. Sin conexión, o con el envío todavía en curso, no aparece.
+- Pide confirmación y lo comprueba de nuevo al aceptar. Cancelar conserva la pausa.
+- Solo quita la marca de ese pedido en esa pestaña. No envía ni reintenta nada.
+- No demuestra que la solicitud anterior haya terminado: el servidor aún podría aplicarla. El
+  servidor sigue decidiendo el estado real y qué cambios admite.
+
 #### Provocar el fallo a mano
 
 Con el detalle de un pedido en preparación abierto y las herramientas del navegador (F12).
@@ -188,7 +201,8 @@ Con el detalle de un pedido en preparación abierto y las herramientas del naveg
 **Fallo de comunicación** (la petición no llega a la API). En Network, bloquear el patrón
 `*/api/orders/*/status` («Request blocking») y pulsar «Marcar como listo»: «Listo» se deshace casi al
 instante y queda «No se pudo confirmar el estado», con las demás acciones en pausa. Con Network en
-«Offline» ocurre lo mismo. Para salir: quitar el bloqueo y volver a pulsar «Marcar como listo».
+«Offline» ocurre lo mismo. Para salir: quitar el bloqueo y volver a pulsar «Marcar como listo», o
+pulsar «Comprobar estado» y después «Continuar sin confirmar».
 
 **Rechazo del servidor** (la API responde 409). Hace falta un pedido con entrega parcial que pida dos
 unidades, las dos **disponibles**, y con **solo una** en la entrega preparada. Sin recargar la página,
@@ -374,8 +388,8 @@ compose.yaml     PostgreSQL 18
 - Ver «Listo» demuestra que se llegó a ese estado, no que aquella petición haya terminado: una muy
   retrasada aún podría aplicarse si entretanto el pedido volvió a preparación. Sin versiones ni
   idempotencia en la API no se puede saber.
-- Si el resultado quedó en duda y «Listo» ya no se puede repetir, o la API rechaza la repetición, la
-  pausa de ese pedido dura hasta cerrar la pestaña.
+- «Continuar sin confirmar» es una decisión de quien atiende, no una garantía: la solicitud anterior
+  aún podría llegar a aplicarse.
 - No se registran pagos, cobros ni repartidores: el acuerdo de pago es solo informativo.
 - Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
   el último guardado.
