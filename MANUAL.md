@@ -211,7 +211,7 @@ El historial es el de las entregas; no hay un registro de quién cambió cada da
 | «No pudimos cargar los pedidos» o «No pudimos cargar el pedido» | Pulsa **Reintentar** |
 | «No se pudo actualizar. Se muestran los últimos datos cargados.» | Lo que ves puede estar atrasado. Pulsa **Reintentar** |
 | «No se pudo guardar» | Lo que escribiste se conserva. Lee el motivo. Si dice que no hubo conexión, revisa el pedido o la lista antes de repetir, para no duplicarlo |
-| «No se pudo cambiar el estado.» y un motivo | No se guardó el cambio. Resuelve lo que indica |
+| «No se pudo cambiar el estado.» y un motivo | Lee el motivo. Si fue un fallo de conexión o del sistema, revisa el estado del pedido antes de repetir. |
 | «Pedido no encontrado» | Vuelve a la lista con **Ir a pedidos** y búscalo |
 | Nada responde o todo falla | Abre **Estado del sistema**, al pie de la página, y avisa a quien instaló Encargo de lo que diga |
 
