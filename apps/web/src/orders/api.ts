@@ -82,11 +82,13 @@ export const isRejection = (error: unknown) =>
   error.status >= 400 &&
   error.status < 500;
 
+const orderUrl = (id: string) => `/api/orders/${encodeURIComponent(id)}`;
+
 export const orderQueryOptions = (id: string) =>
   queryOptions({
     queryKey: orderKey(id),
     queryFn: async ({ signal, client }) => {
-      const order = await requestOrder(`/api/orders/${encodeURIComponent(id)}`, { signal });
+      const order = await requestOrder(orderUrl(id), { signal });
       return received(client, order, true);
     },
     retry: (failures, error) => !isMissing(error) && failures < 1,
@@ -164,6 +166,24 @@ const stopReading = (client: QueryClient, id: string) =>
     client.cancelQueries({ queryKey: orderKey(id) }),
     client.cancelQueries({ queryKey: ['orders'] }),
   ]);
+
+/**
+ * «Comprobar estado»: una petición propia, hecha ahora, sin reaprovechar una lectura en curso ni dar
+ * por buena la caché. Devuelve cuándo se pidió, o `null` si no se pudo leer.
+ */
+export async function checkOrder(client: QueryClient, id: string) {
+  await client.cancelQueries({ queryKey: orderKey(id) });
+  const askedAt = Date.now();
+  try {
+    const read = await requestOrder(orderUrl(id));
+    const order = client.setQueryData<OrderView>(orderKey(id), (cached) =>
+      newest(cached, received(client, read, true)),
+    );
+    return order ? { order, askedAt } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** «Marcar como listo»: se ve antes de que responda la API y se deshace si falla. */
 export const readyMutationOptions = (client: QueryClient, id: string) =>

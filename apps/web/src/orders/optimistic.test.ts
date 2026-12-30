@@ -17,10 +17,17 @@ import {
 } from '@encargo/shared';
 import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { orderQueryOptions, readyMutationOptions } from './api.ts';
-import { canMarkReady, orderLock, projectReady, writeKey } from './optimistic.ts';
+import { checkOrder, orderQueryOptions, readyMutationOptions } from './api.ts';
+import {
+  canMarkReady,
+  canReleaseReady,
+  orderLock,
+  projectReady,
+  releaseReady,
+  writeKey,
+} from './optimistic.ts';
 import { ordersQueryOptions } from './query.ts';
-import { readMark } from './ready-mark.ts';
+import { readMark, writeMark } from './ready-mark.ts';
 
 let ids = 0;
 let tick = 0;
@@ -439,5 +446,94 @@ describe('marcar como listo', () => {
     });
     void write.mutate();
     expect(canMarkReady(other.client, other.id)).toBe(false);
+  });
+});
+
+describe('continuar sin confirmar', () => {
+  /** Un envío sin respuesta cuya relectura sigue mostrando «En preparación». */
+  async function uncertain() {
+    const t = setup();
+    const result = t.markReady();
+    (await t.api.next('PATCH', PATCH)).fail();
+    (await t.api.next('GET', DETAIL)).respond(t.before);
+    await result;
+    return t;
+  }
+
+  /** «Comprobar estado», con la respuesta que se le dé o sin conexión. */
+  async function check(t: ReturnType<typeof setup>, answer?: OrderView) {
+    const checked = checkOrder(t.client, t.id);
+    const request = await t.api.next('GET', DETAIL);
+    if (answer) request.respond(answer);
+    else request.fail();
+    return checked;
+  }
+
+  async function checkedAt(t: ReturnType<typeof setup>) {
+    const read = await check(t, t.before);
+    if (!read) throw new Error('No se pudo leer.');
+    return read.askedAt;
+  }
+
+  it('no está disponible con el envío en curso', async () => {
+    const t = setup();
+    void t.markReady();
+    await t.api.next('PATCH', PATCH);
+
+    const askedAt = await checkedAt(t);
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(false);
+    expect(readMark(t.id)).not.toBeNull();
+  });
+
+  it('exige una comprobación correcta, pedida después del envío', async () => {
+    const t = await uncertain();
+    // La relectura automática del fallo no cuenta: nadie la pidió después.
+    expect(canReleaseReady(t.client, t.id, Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(await check(t)).toBeNull();
+
+    const askedAt = await checkedAt(t);
+    expect(canReleaseReady(t.client, t.id, askedAt)).toBe(true);
+    expect(canReleaseReady(t.client, t.id, 0)).toBe(false);
+  });
+
+  it('una lectura fallida posterior la retira', async () => {
+    const t = await uncertain();
+    const askedAt = await checkedAt(t);
+
+    const later = t.client.fetchQuery({ ...orderQueryOptions(t.id), staleTime: 0 });
+    const failed = expect(later).rejects.toThrow();
+    (await t.api.next('GET', DETAIL)).fail();
+    (await t.api.next('GET', DETAIL)).fail();
+    await failed;
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(false);
+    expect(orderLock(t.client, t.id)).toBe('unverified');
+  });
+
+  it('tras repetir el envío hay que comprobar otra vez', async () => {
+    const t = await uncertain();
+    const askedAt = await checkedAt(t);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const again = t.markReady();
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(false);
+    (await t.api.next('PATCH', PATCH)).respond(rejection, 409);
+    (await t.api.next('GET', DETAIL)).respond(t.before);
+    await again;
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(false);
+  });
+
+  it('quita solo la marca de ese pedido y no envía nada', async () => {
+    const t = await uncertain();
+    writeMark('otro-pedido', t.before.updatedAt);
+    const askedAt = await checkedAt(t);
+    const sent = t.api.requests.length;
+
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(true);
+    expect(readMark(t.id)).toBeNull();
+    expect(readMark('otro-pedido')).toBe(t.before.updatedAt);
+    expect(orderLock(t.client, t.id)).toBeUndefined();
+    expect(t.detail()).toEqual(t.before);
+    expect(t.api.requests).toHaveLength(sent);
+    expect(releaseReady(t.client, t.id, askedAt)).toBe(false);
   });
 });

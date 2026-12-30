@@ -55,6 +55,10 @@ function writes(page: Page) {
 const uncertain = (page: Page) =>
   page.getByRole('alert').filter({ hasText: 'No se pudo confirmar el estado.' });
 const check = (page: Page) => page.getByRole('button', { name: 'Comprobar estado' });
+const release = (page: Page) => page.getByRole('button', { name: 'Continuar sin confirmar' });
+const releaseDialog = (page: Page) =>
+  page.getByRole('dialog', { name: '¿Continuar gestionando el pedido?' });
+const editDelivery = (page: Page) => page.getByRole('button', { name: 'Editar entrega' });
 /** La marca de envío sin confirmar de la pestaña. */
 const pendingMark = (page: Page, id: string) =>
   page.evaluate((key) => sessionStorage.getItem(key), `encargo:ready:${id}`);
@@ -79,6 +83,7 @@ async function expectOptimistic(page: Page) {
   await expect(says(page, 'Guardando estado…')).toBeVisible();
   await expect(page.getByText('Pedido marcado como listo.')).toHaveCount(0);
   await expect(markReady(page)).toHaveCount(0);
+  await expect(release(page)).toHaveCount(0);
   await expect(preparedHeading(page)).toBeFocused();
 }
 
@@ -359,6 +364,102 @@ test('sin respuesta ni relectura no deja repetir hasta comprobar el estado', asy
   await markReady(page).click();
   await expect(says(page, 'Pedido marcado como listo.')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('continuar sin confirmar: tras comprobar y con confirmación, sin enviar nada', async ({
+  page,
+  request,
+}) => {
+  const order = await preparing(request, `Continuar ${run}`);
+  await page.goto(detail(order.id));
+  await notes(page).fill('Sin guardar.');
+  await page.evaluate(() => sessionStorage.setItem('encargo:ready:otro-pedido', ''));
+  const sent = writes(page);
+  const url = `**/api/orders/${order.id}`;
+  await page.route(`${url}/status`, (route) => route.abort());
+  await markReady(page).click();
+  await expect(uncertain(page)).toBeVisible();
+  await expect(release(page)).toHaveCount(0);
+
+  // Sin conexión, comprobar no ofrece nada.
+  await page.route(url, (route) => route.abort());
+  await check(page).click();
+  await expect(uncertain(page)).toContainText('No se pudo leer el pedido.');
+  await expect(release(page)).toHaveCount(0);
+
+  await page.unroute(url);
+  await check(page).click();
+  await expect(uncertain(page)).toContainText('El servidor muestra «En preparación»');
+
+  // Cancelar, con Escape o con su botón, conserva la pausa y devuelve el foco.
+  await release(page).focus();
+  await page.keyboard.press('Enter');
+  const cancel = releaseDialog(page).getByRole('button', { name: 'Cancelar' });
+  await expect(cancel).toBeFocused();
+  await expect(releaseDialog(page)).toContainText('todavía la esté procesando');
+  await page.keyboard.press('Escape');
+  await expect(releaseDialog(page)).toHaveCount(0);
+  await expect(release(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await cancel.click();
+  await expect(release(page)).toBeFocused();
+  await expectPaused(page);
+  expect(await pendingMark(page, order.id)).not.toBeNull();
+
+  await page.keyboard.press('Escape');
+  await release(page).click();
+  await releaseDialog(page).getByRole('button', { name: 'Continuar' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(releaseDialog(page)).toHaveCount(0);
+  await expect(says(page, 'Puedes seguir gestionando el pedido.')).toBeVisible();
+  await expect(preparedHeading(page)).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(editDelivery(page)).toHaveAttribute('aria-disabled', 'false');
+  await expect(status(page, 'En preparación')).toBeVisible();
+  await expect(notes(page)).toHaveValue('Sin guardar.');
+  expect(await pendingMark(page, order.id)).toBeNull();
+  expect(await pendingMark(page, 'otro-pedido')).toBe('');
+  // Solo salió el envío original.
+  expect(sent).toEqual(['PATCH']);
+
+  await page.unroute(`${url}/status`);
+  await markReady(page).click();
+  await expect(says(page, 'Pedido marcado como listo.')).toBeVisible();
+});
+
+test('sin poder repetir «Listo», continuar devuelve el pedido a sus acciones', async ({
+  page,
+  request,
+}) => {
+  const order = await preparing(request, `Atascado ${run}`);
+  await page.goto(detail(order.id));
+  await page.route(`**/api/orders/${order.id}/status`, (route) => route.abort());
+  await markReady(page).click();
+  await expect(uncertain(page)).toBeVisible();
+
+  // Desde fuera se descarta la preparación: ya no hay «Marcar como listo» que repetir.
+  const stored = (await read(request, order.id)) as { deliveries: { id: string }[] };
+  await act(request, order.id, 'discard_prepared_delivery', {
+    deliveryId: stored.deliveries[0]!.id,
+  });
+  await check(page).click();
+  await expect(uncertain(page)).toContainText('Ahora no se puede repetir.');
+  await expect(markReady(page)).toHaveCount(0);
+  const prepare = page.getByRole('button', { name: 'Preparar entrega' });
+  await expect(prepare).toHaveAttribute('aria-disabled', 'true');
+
+  // La pausa y la recuperación siguen ahí tras recargar, pero piden comprobar de nuevo.
+  await page.reload();
+  await expect(uncertain(page)).toBeVisible();
+  await expect(release(page)).toHaveCount(0);
+  await check(page).click();
+  await release(page).click();
+  await releaseDialog(page).getByRole('button', { name: 'Continuar' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Entregas', exact: true })).toBeFocused();
+  await expect(prepare).toHaveAttribute('aria-disabled', 'false');
+  await prepare.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });
 
 test('lo que otra persona cambió mientras se guardaba no se pisa al deshacer', async ({

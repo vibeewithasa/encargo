@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon.tsx';
 import {
+  checkOrder,
   isRejection,
   useMarkReady,
   useOrderWrites,
@@ -28,18 +29,23 @@ import {
   ConfirmDeliveryDialog,
   DeliveryFormDialog,
   DiscardDeliveryDialog,
+  ResumeOrderDialog,
   type DeliveryDialogProps,
 } from './DeliveryDialogs.tsx';
-import { orderKey, orderLock } from '../optimistic.ts';
+import { canReleaseReady, orderLock, releaseReady } from '../optimistic.ts';
 import { canPrepare, confirmationBlockers, statusOptions } from './limits.ts';
 
 const TITLE_ID = 'deliveries-title';
 const PREPARED_ID = 'prepared-delivery';
+/** No es un éxito: se anuncia sin su color. */
+const RELEASED =
+  'Puedes seguir gestionando el pedido. Revisa su estado antes de hacer otros cambios.';
 
 /** `delivery` guarda cómo era al abrir, por si cambia mientras el diálogo sigue abierto. */
 type Open =
   | { action: 'prepare' }
   | { action: 'cancel' }
+  | { action: 'resume' }
   | { action: 'edit' | 'confirm' | 'discard'; delivery: Delivery };
 
 const HOW_TO_SOLVE: Partial<Record<DomainErrorCode, string>> = {
@@ -235,11 +241,14 @@ function ReadyUncertain({
   rejection,
   checked,
   onCheck,
+  onRelease,
 }: {
   order: OrderView;
   rejection: string | undefined;
-  checked: string;
+  checked: string | undefined;
   onCheck: () => void;
+  /** Solo cuando una comprobación correcta no resolvió la duda. */
+  onRelease: (() => void) | undefined;
 }) {
   const repeatable = order.status === 'preparing' && statusOptions(order).ready;
   return (
@@ -252,13 +261,20 @@ function ReadyUncertain({
       <p>
         {repeatable
           ? 'Comprueba el estado o vuelve a marcarlo como listo.'
-          : 'Ahora no se puede repetir. Si al comprobar sigue la duda, la pausa dura hasta cerrar la pestaña.'}
+          : 'Ahora no se puede repetir. Comprueba el estado; si sigue sin confirmarse, podrás decidir si continuar.'}
       </p>
       {rejection && <p>El último intento fue rechazado: {rejection}</p>}
       {checked && <p className="font-semibold">{checked}</p>}
-      <button type="button" className="button" onClick={onCheck}>
-        Comprobar estado
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="button" onClick={onCheck}>
+          Comprobar estado
+        </button>
+        {onRelease && (
+          <button type="button" className="button button-quiet" onClick={onRelease}>
+            Continuar sin confirmar
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -313,8 +329,11 @@ export function DeliveriesSection({
   const { lock } = useOrderWrites(order.id);
   const locked = Boolean(lock);
   const client = useQueryClient();
-  /** Qué dijo la última comprobación que no resolvió la duda. */
-  const [checked, setChecked] = useState('');
+  /** Última comprobación a mano: qué contar y, si leyó bien, cuándo se pidió. */
+  const [check, setCheck] = useState<{ orderId: string; message: string; askedAt?: number }>();
+  const checked = check?.orderId === order.id ? check : undefined;
+  const releasable =
+    checked?.askedAt !== undefined && canReleaseReady(client, order.id, checked.askedAt);
 
   let progress: string | undefined;
   if (ready.last?.status === 'pending') {
@@ -333,21 +352,40 @@ export function DeliveriesSection({
   const rejection =
     ready.last?.error && isRejection(ready.last.error) ? ready.last.error.message : undefined;
 
-  async function check() {
-    setChecked('');
-    await client.refetchQueries({ queryKey: orderKey(order.id) });
-    const read = client.getQueryState<OrderView>(orderKey(order.id));
-    if (!read?.data || read.status === 'error') return setChecked('No se pudo leer el pedido.');
-    const label = ORDER_STATUS_LABELS[read.data.status];
-    if (orderLock(client, order.id)) {
-      return setChecked(
-        `El servidor muestra «${label}». Eso no demuestra que la petición haya terminado.`,
-      );
+  // Cuando el botón usado desaparece, el foco pasa a algo que se queda.
+  const remaining = () => (prepared && !closed ? PREPARED_ID : TITLE_ID);
+
+  async function verify() {
+    const orderId = order.id;
+    setCheck(undefined);
+    const read = await checkOrder(client, orderId);
+    // Mientras tanto se pudo volver a enviar: esa lectura ya no dice nada.
+    if (orderLock(client, orderId) === 'saving') return;
+    if (!read) return setCheck({ orderId, message: 'No se pudo leer el pedido.' });
+    const label = ORDER_STATUS_LABELS[read.order.status];
+    if (orderLock(client, orderId)) {
+      return setCheck({
+        orderId,
+        askedAt: read.askedAt,
+        message: `El servidor muestra «${label}». Eso no demuestra que la petición haya terminado.`,
+      });
     }
     ready.dismiss();
     setNotice(`Estado comprobado: el pedido está en ${label}.`);
-    // El botón desaparece al resolverse la duda: el foco pasa a algo que se queda.
-    (document.getElementById(PREPARED_ID) ?? document.getElementById(TITLE_ID))?.focus();
+    document.getElementById(remaining())?.focus();
+  }
+
+  /** Se comprueba otra vez al confirmar: con el diálogo abierto pudo cambiar algo. */
+  function resume() {
+    if (checked?.askedAt !== undefined && releaseReady(client, order.id, checked.askedAt)) {
+      ready.dismiss();
+      setCheck(undefined);
+      setNotice(RELEASED);
+    } else {
+      setCheck({ orderId: order.id, message: 'No se pudo continuar. Comprueba el estado otra vez.' });
+    }
+    focusNext.current = remaining();
+    setOpen(undefined);
   }
 
   // Si falló y la preparación ya no existe, el foco se habría quedado sin sitio.
@@ -385,6 +423,9 @@ export function DeliveriesSection({
   };
 
   function renderDialog(current: Open) {
+    if (current.action === 'resume') {
+      return <ResumeOrderDialog onClose={() => setOpen(undefined)} onConfirm={resume} />;
+    }
     if (current.action === 'cancel') return <CancelOrderDialog {...dialog} unsaved={unsaved} />;
     if (current.action === 'prepare') return <DeliveryFormDialog {...dialog} unsaved={unsaved} />;
     const opened = current.delivery;
@@ -423,15 +464,20 @@ export function DeliveriesSection({
             {progress}
           </span>
         ) : (
-          outcome && <span className="text-tone-success">{outcome}</span>
+          outcome && (
+            <span className={outcome === RELEASED ? 'text-muted' : 'text-tone-success'}>
+              {outcome}
+            </span>
+          )
         )}
       </p>
       {lock === 'unverified' ? (
         <ReadyUncertain
           order={order}
           rejection={rejection}
-          checked={checked}
-          onCheck={() => void check()}
+          checked={checked?.message}
+          onCheck={() => void verify()}
+          onRelease={releasable ? () => setOpen({ action: 'resume' }) : undefined}
         />
       ) : (
         ready.last?.status === 'error' &&
@@ -451,7 +497,7 @@ export function DeliveriesSection({
           onPick={(action) => pick({ action, delivery: prepared })}
           onReady={() => {
             setNotice('');
-            setChecked('');
+            setCheck(undefined);
             ready.markReady();
           }}
           onStage={(message) => {

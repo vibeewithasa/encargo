@@ -93,3 +93,24 @@ export function orderLock(client: QueryClient, id: string): 'saving' | 'unverifi
  */
 export const canMarkReady = (client: QueryClient, id: string) =>
   client.isMutating({ mutationKey: writeKey(id) }) === 0;
+
+/**
+ * Si se puede soltar a mano la pausa: el resultado sigue en duda, no hay envío en curso y el pedido se
+ * leyó bien después del último envío. `askedAt` es cuándo se pidió esa lectura.
+ */
+export function canReleaseReady(client: QueryClient, id: string, askedAt: number): boolean {
+  const read = client.getQueryState(orderKey(id));
+  return (
+    orderLock(client, id) === 'unverified' &&
+    read?.status === 'success' &&
+    read.dataUpdatedAt >= askedAt &&
+    askedAt >= (lastReady(client, id)?.submittedAt ?? 0)
+  );
+}
+
+/** Quita solo la marca de este pedido. No envía nada ni demuestra que aquella petición terminara. */
+export function releaseReady(client: QueryClient, id: string, askedAt: number): boolean {
+  if (!canReleaseReady(client, id, askedAt)) return false;
+  writeMark(id, null);
+  return true;
+}
