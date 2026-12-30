@@ -143,7 +143,7 @@ entregadas al confirmar, y una entrega completada ya no cambia.
 | Editar entrega | `update_prepared_delivery` | Hay una preparada |
 | Descartar entrega | `discard_prepared_delivery` | Hay una preparada |
 | Confirmar entrega | `confirm_delivery` | Nada lo impide; si algo falta, se enumera |
-| Marcar como listo | `PATCH …/status`: `ready` | En preparación, antes de la primera entrega |
+| Marcar como listo | `PATCH …/status`: `ready` | En preparación o En reparto, antes de la primera entrega |
 | Iniciar reparto | `out_for_delivery` | Listo, solo reparto local |
 | Volver a preparación | `preparing` | Listo o En reparto |
 | Cancelar pedido | `cancelled` | Sin entregas y sin preparación |
@@ -159,6 +159,71 @@ entregadas al confirmar, y una entrega completada ya no cambia.
 Ver el fallo y la conservación de lo escrito: con la web abierta, detener la API (o bloquear
 `/api/orders/*/actions` en las herramientas del navegador) e intentar preparar una entrega. La prueba
 `orders-deliveries.spec.ts` lo automatiza.
+
+### Actualización optimista: «Marcar como listo»
+
+Es la única: solo el paso de **En preparación** a **Listo**. Las demás acciones esperan la respuesta.
+
+- Al pulsar, el estado cambia a «Listo» y aparece «Guardando estado…». En el listado también, salvo
+  con un filtro de estado: ahí se deja lo último confirmado y se avisa de que se actualizará.
+- Hasta terminar no sale otra escritura del mismo pedido desde esa pestaña. El formulario se puede
+  seguir escribiendo.
+- Si la API confirma, queda lo que responda y se muestra «Pedido marcado como listo.»
+- Si falla, vuelve el estado anterior, se avisa y se relee el pedido. Si la respuesta se perdió pero
+  el servidor sí guardó, se muestra «Listo»: deshacer en pantalla no deshace nada en PostgreSQL. Si
+  tampoco se puede releer, hay que «Comprobar estado» antes de repetirlo.
+- Nada se reintenta solo: ni el cambio ni ninguna otra escritura.
+
+#### Provocar el fallo a mano
+
+Con el detalle de un pedido en preparación abierto y las herramientas del navegador (F12).
+
+**Fallo de comunicación** (la petición no llega a la API). En Network, bloquear el patrón
+`*/api/orders/*/status` («Request blocking») y pulsar «Marcar como listo»: «Listo» se deshace casi al
+instante y queda el aviso de conexión. Con Network en «Offline» tampoco se puede releer y aparece
+«Comprobar estado». Quitar el bloqueo al terminar.
+
+**Rechazo del servidor** (la API responde 409). Hace falta un pedido de dos unidades o más con solo
+una en la entrega preparada y entrega parcial. Sin recargar la página, cambiar la preferencia por
+detrás desde la consola:
+
+```js
+const url = `/api/orders/${location.pathname.split('/')[2]}`;
+const o = await (await fetch(url)).json();
+await fetch(url, {
+  method: 'PUT',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({
+    customerName: o.customerName,
+    customerPhone: o.customerPhone,
+    fulfillmentMode: o.fulfillmentMode,
+    deliveryPreference: 'complete',
+    deliveryAddress: o.deliveryAddress,
+    notes: o.notes,
+  }),
+});
+```
+
+Después, pulsar «Marcar como listo»: la pantalla todavía lo ofrece, la API responde que la entrega
+completa debe incluir todas las unidades y vuelve «En preparación».
+
+Para ver «Guardando estado…» sin fallo, limitar la red (Network, «3G»).
+
+#### Pruebas
+
+```powershell
+corepack pnpm e2e orders-optimistic
+```
+
+```powershell
+corepack pnpm test optimistic
+```
+
+La primera usa la API y PostgreSQL reales. «rechazo real de la API: deshace, avisa y se recupera con
+el teclado» es la que demuestra un rechazo HTTP de verdad: retiene el `PATCH` y, **solo dentro de la
+prueba**, cambia su cuerpo de `ready` a `out_for_delivery` para que el dominio lo rechace con un 409.
+La del 500 es una respuesta simulada por Playwright, no una caída de PostgreSQL. La segunda orden
+prueba las cachés: lecturas tardías, restauración y bloqueo.
 
 ### Esperas y errores
 
@@ -290,7 +355,12 @@ compose.yaml     PostgreSQL 18
 ## Limitaciones actuales
 
 - No hay autenticación.
-- Todavía no hay actualización optimista: cada cambio espera la respuesta de la API.
+- Solo «Marcar como listo» es optimista. Su bloqueo vale para una pestaña: ante cambios de otra
+  pestaña o persona decide la API.
+- Las peticiones no tienen tiempo límite propio: si el servidor no responde, «Guardando estado…»
+  dura hasta que el navegador desiste.
+- El aviso de estado sin comprobar vive en memoria: se pierde al recargar, y también tras unos
+  minutos fuera del detalle. La API sigue rechazando lo que ya no sea válido.
 - No se registran pagos, cobros ni repartidores: el acuerdo de pago es solo informativo.
 - Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
   el último guardado.
