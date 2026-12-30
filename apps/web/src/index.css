@@ -19,6 +19,7 @@
   --tone-success: #146233;
   --tone-accent: #6d28d9;
   --tone-danger: #ac1f14;
+  --backdrop: rgb(16 17 22 / 55%);
 
   --duration-fast: 120ms;
   --duration-base: 160ms;
@@ -44,6 +45,7 @@
   --tone-success: #74dc9e;
   --tone-accent: #c2adff;
   --tone-danger: #ff9f96;
+  --backdrop: rgb(0 0 0 / 65%);
 }
 
 @theme inline {
@@ -165,6 +167,69 @@
     @apply border-accent;
   }
 
+  .control[aria-invalid='true'] {
+    @apply border-tone-danger;
+  }
+
+  .control:disabled {
+    @apply border-line bg-surface-muted text-muted;
+  }
+
+  /* La acción principal de una vista; no hay más de una. */
+  .button-primary {
+    @apply bg-accent border-accent text-on-accent;
+  }
+
+  .button-primary:hover {
+    @apply border-accent bg-[color-mix(in_srgb,var(--accent)_88%,var(--text))];
+  }
+
+  /* Lo que no se puede deshacer. Sin relleno: nunca compite con la acción principal. */
+  .button-danger {
+    @apply border-tone-danger text-tone-danger;
+  }
+
+  .button-danger:hover {
+    @apply border-tone-danger bg-[color-mix(in_srgb,var(--tone-danger)_12%,transparent)];
+  }
+
+  .dialog {
+    @apply border-line bg-surface text-text rounded-panel m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] max-w-none overflow-y-auto border p-0;
+  }
+
+  .dialog[open] {
+    animation: enter var(--duration-slow) var(--easing) backwards;
+  }
+
+  .dialog::backdrop {
+    background: var(--backdrop);
+    animation: fade var(--duration-base) var(--easing) backwards;
+  }
+
+  /* Pie que no se pierde al desplazar un diálogo largo; el relleno deja sitio al foco. */
+  .dialog:has([data-sticky]) {
+    scroll-padding-block-end: 8rem;
+  }
+
+  .dialog [data-sticky] {
+    @apply bg-surface border-line sticky bottom-0 -mx-4 -mb-4 border-t px-4 pt-3 pb-4 sm:-mx-5 sm:-mb-5 sm:px-5 sm:pb-5;
+  }
+
+  /* Una opción de un grupo de radios, con su área de clic. */
+  .choice {
+    @apply border-control-line rounded-control has-checked:border-accent has-focus-visible:outline-accent flex min-h-11 cursor-pointer items-center gap-2 border px-3 text-sm has-checked:font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2;
+    transition-property: background-color, border-color;
+    transition-duration: var(--duration-fast);
+  }
+
+  .choice:hover {
+    @apply border-accent;
+  }
+
+  fieldset:disabled .choice {
+    @apply border-line text-muted cursor-default;
+  }
+
   /* Hueco de un dato que aún no llega. */
   .skeleton {
     @apply block rounded-md bg-[color-mix(in_srgb,var(--text)_9%,transparent)] motion-safe:animate-pulse;
@@ -187,7 +252,8 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::backdrop {
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;

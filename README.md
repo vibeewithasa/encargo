@@ -3,7 +3,8 @@
 MVP fullstack para la evaluación técnica de New World LATAM. Estado actual: contratos y reglas del
 pedido en [`packages/shared`](packages/shared/README.md), persistencia y **API REST** de pedidos en
 `apps/api`, y en `apps/web` el **listado de pedidos** con búsqueda, filtros, paginación y tema claro u
-oscuro. Todavía no hay formularios: los pedidos se crean y modifican por la API.
+oscuro, el **alta** de pedidos y su **detalle**, con edición de datos generales y gestión de
+**productos, entregas y estados**.
 
 ## Requisitos
 
@@ -77,6 +78,8 @@ Si ya tienes `pnpm` en el PATH puedes escribir `pnpm` en lugar de `corepack pnpm
 | Ruta | Contenido |
 |---|---|
 | `/pedidos` | Listado; `/` redirige aquí |
+| `/pedidos/nuevo` | Alta de un pedido con uno o más productos |
+| `/pedidos/:id/editar` | Detalle del pedido: productos, entregas, estado y datos generales |
 | `/estado` | Diagnóstico: la web llega a la API y la API a PostgreSQL |
 
 El listado usa en la URL los mismos parámetros que la API (`q`, `status`, `fulfillmentMode`, `page`),
@@ -85,6 +88,77 @@ después de dejar de escribir, o con Intro: empezarla o borrarla crea una entrad
 afinarla reemplaza la actual.
 
 El tema sigue al sistema hasta que se elige Claro u Oscuro; la elección se guarda en el navegador.
+
+### Formularios
+
+- React Hook Form guarda lo escrito. `apps/web/src/orders/form/values.ts` lo convierte en la entrada
+  del contrato (pesos a centavos, vacíos a `null`) y la valida con `createOrderSchema` o
+  `updateOrderSchema`, los mismos de la API: no hay reglas ni mensajes propios de la web.
+- El precio desconocido se marca aparte («Precio pendiente de confirmar»); un precio vacío sin marcar
+  es un error, no un cero. Lo que no está disponible queda por confirmar con el cliente: el alta no
+  registra la aceptación de la espera porque su contrato no la admite.
+- Si guardar falla, lo escrito se conserva. Mientras se envía, un segundo envío se ignora.
+- Un pedido entregado o cancelado es de solo lectura; tras la primera entrega no cambian la modalidad
+  ni la preferencia.
+- Al volver del alta o del detalle se recuperan los filtros y la página del listado.
+
+Comprobar que web y API dan el mismo mensaje: enviar un dato inválido desde `/pedidos/nuevo` y el
+mismo a la API. La prueba `orders-create.spec.ts` lo automatiza.
+
+```powershell
+curl.exe -s -X POST http://127.0.0.1:3001/api/orders -H "content-type: application/json" -d "{}"
+```
+
+### Productos de un pedido registrado
+
+Desde la sección Productos del detalle, cada acción es una petición a `POST /api/orders/:id/actions`
+y se guarda por su cuenta: «Guardar cambios» solo afecta a los datos generales.
+
+| En pantalla | Acción | Cuándo se ofrece |
+|---|---|---|
+| Agregar producto | `add_item` | Pedido abierto |
+| Editar, Confirmar precio | `update_item` | Pedido abierto; tras entregar la línea no cambian nombre ni precio |
+| Aceptar espera | `apply_item_operation`: `accept_wait` | Hay unidades por confirmar |
+| Registrar llegada | `register_arrival` | Hay unidades encargadas |
+| Rechazar unidades | `reject` | Hay unidades que se puedan rechazar |
+| Corregir disponibilidad | `correct_availability` | La cantidad disponible puede cambiar |
+| Quitar producto | `remove_item` | Sin encargadas, rechazadas ni entregadas, y no es la única línea |
+
+- La pantalla pregunta al dominio de `@encargo/shared` qué se puede hacer
+  (`apps/web/src/orders/products/limits.ts`); la API vuelve a decidir siempre.
+- Rechazar y quitar piden confirmación, y se avisa si un rechazo va a cerrar el pedido.
+- Las acciones y el guardado de datos generales de un mismo pedido se envían de uno en uno. Ninguna
+  se reintenta sola, y lo escrito se conserva si falla.
+- «Fecha vencida» es solo un aviso de pantalla: la fecha estimada ya pasó y siguen faltando unidades.
+  El dominio no define retrasos.
+
+### Entregas y estados de un pedido
+
+Desde la sección Entregas del detalle. Preparar no entrega nada: las cantidades solo cuentan como
+entregadas al confirmar, y una entrega completada ya no cambia.
+
+| En pantalla | Petición | Cuándo se ofrece |
+|---|---|---|
+| Preparar entrega | `prepare_delivery` | Hay unidades disponibles y no hay otra preparada |
+| Editar entrega | `update_prepared_delivery` | Hay una preparada |
+| Descartar entrega | `discard_prepared_delivery` | Hay una preparada |
+| Confirmar entrega | `confirm_delivery` | Nada lo impide; si algo falta, se enumera |
+| Marcar como listo | `PATCH …/status`: `ready` | En preparación, antes de la primera entrega |
+| Iniciar reparto | `out_for_delivery` | Listo, solo reparto local |
+| Volver a preparación | `preparing` | Listo o En reparto |
+| Cancelar pedido | `cancelled` | Sin entregas y sin preparación |
+
+- «En preparación» no se elige: el pedido pasa a ese estado al preparar una entrega.
+- En reparto local, cada entrega guarda su dirección, costo de envío y acuerdo de pago. Un costo
+  vacío es desconocido, no cero.
+- La dirección se copia del pedido al preparar y puede corregirse en la entrega.
+- Confirmar y cancelar piden confirmación, porque no se pueden deshacer.
+- Los impedimentos salen de preguntar al dominio
+  (`apps/web/src/orders/deliveries/limits.ts`); la API vuelve a decidir siempre.
+
+Ver el fallo y la conservación de lo escrito: con la web abierta, detener la API (o bloquear
+`/api/orders/*/actions` en las herramientas del navegador) e intentar preparar una entrega. La prueba
+`orders-deliveries.spec.ts` lo automatiza.
 
 ### Esperas y errores
 
@@ -198,6 +272,8 @@ compose.yaml     PostgreSQL 18
   atrasada no puede sustituir a la vigente.
 - **Lo desconocido no es cero.** El listado distingue un subtotal incompleto, un precio por definir y
   un envío sin importe, y nunca suma envío y productos.
+- **El formulario valida lo que va a enviar.** La conversión de texto a contrato es una función pura y
+  el esquema compartido decide; el resumen del alta usa el mismo `calculateTotals` que la API.
 - **Proxy de Vite en lugar de CORS.** El navegador solo habla con un origen.
 - **`createApp` recibe sus dependencias.** La API se prueba, incluido el fallo de la base de datos,
   sin un PostgreSQL real.
@@ -213,14 +289,21 @@ compose.yaml     PostgreSQL 18
 
 ## Limitaciones actuales
 
-- La interfaz solo lista: no crea ni edita pedidos ni tiene vista de detalle. No hay autenticación.
+- No hay autenticación.
+- Todavía no hay actualización optimista: cada cambio espera la respuesta de la API.
+- No se registran pagos, cobros ni repartidores: el acuerdo de pago es solo informativo.
+- Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
+  el último guardado.
+- Salir de un formulario con cambios sin guardar no pide confirmación.
+- El esquema compartido no evalúa las reglas entre campos (dirección obligatoria, disponibles frente a
+  solicitadas) mientras algún dato tenga un tipo inválido, como un precio vacío: aparecen al
+  corregirlo, igual en la web y en la API.
 - `start` de la API no aplica migraciones: solo lo hacen `dev` y `db:migrate` (`e2e` migra su base
   temporal).
 - Con PostgreSQL caído, las rutas de pedidos responden 500; solo `/api/health` lo distingue con 503.
 - La búsqueda recorre las tablas sin índices de texto: suficiente para el volumen de un MVP.
-- Un POST repetido crea otro pedido: no hay claves de idempotencia.
+- No hay claves de idempotencia: repetir un envío cuya respuesta se perdió puede duplicarlo.
 - El historial de entregas completadas lo protege la capa de persistencia, no un trigger.
-- React Hook Form se añadirá cuando existan formularios.
 - Si una ejecución de `e2e` se interrumpe a la fuerza, puede quedar su base `encargo_test_e2e_*`.
 - No hay configuración de despliegue ni integración continua. `build` solo genera la web.
 - E2E se ejecuta únicamente en Chromium.

@@ -33,7 +33,7 @@ export const positiveQuantitySchema = quantityFrom(1, 'La cantidad debe ser al m
 
 /** `null` significa importe desconocido; nunca equivale a cero. */
 export const amountSchema = z
-  .int({ error: 'El importe debe ser un número entero de centavos.' })
+  .int({ error: 'Escribe un importe válido, sin fracciones de centavo.' })
   .min(0, { error: 'El importe no puede ser negativo.' })
   .max(MAX_AMOUNT_CENTS, { error: 'El importe no puede superar 1 000 000 MXN.' })
   .nullable();

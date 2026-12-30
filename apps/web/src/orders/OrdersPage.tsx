@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Icon } from '../ui/Icon.tsx';
 import { Notice } from '../ui/Notice.tsx';
+import { RetryButton, StaleNotice } from '../ui/Retry.tsx';
 import { OrderFilters } from './OrderFilters.tsx';
 import { OrderList } from './OrderList.tsx';
 import { OrderSkeleton } from './OrderSkeleton.tsx';
@@ -42,7 +43,15 @@ function Results({ data, query }: { data: OrderPage; query: OrderListQuery }) {
         Ningún pedido cumple la búsqueda y los filtros elegidos.
       </Notice>
     ) : (
-      <Notice icon="inbox" title="Todavía no hay pedidos">
+      <Notice
+        icon="inbox"
+        title="Todavía no hay pedidos"
+        action={
+          <Link to="/pedidos/nuevo" className="button">
+            Registrar el primero
+          </Link>
+        }
+      >
         Cuando se registre el primero aparecerá en esta lista.
       </Notice>
     );
@@ -105,22 +114,10 @@ export function OrdersPage() {
   }
 
   async function retry() {
-    if (orders.isFetching) return;
     const result = await orders.refetch();
     // El botón desaparece al recuperarse: el foco pasa a lo que se recuperó.
     if (result.isSuccess) results.current?.focus({ preventScroll: true });
   }
-
-  const retryButton = (
-    <button
-      type="button"
-      className="button"
-      aria-disabled={orders.isFetching}
-      onClick={() => void retry()}
-    >
-      {orders.isFetching ? 'Reintentando…' : 'Reintentar'}
-    </button>
-  );
 
   // Una actualización en segundo plano no se anuncia: repetiría el mismo recuento sin motivo.
   let announcement = '';
@@ -142,12 +139,17 @@ export function OrdersPage() {
             )}
           </p>
         </div>
-        {filtered && data?.total !== 0 && (
-          <Link to="/pedidos" className="button button-quiet motion-fade">
-            <Icon name="close" />
-            Limpiar filtros
+        <div className="flex flex-wrap gap-2">
+          {filtered && data?.total !== 0 && (
+            <Link to="/pedidos" className="button button-quiet motion-fade">
+              <Icon name="close" />
+              Limpiar filtros
+            </Link>
+          )}
+          <Link to="/pedidos/nuevo" state={{ from: canonical }} className="button button-primary">
+            Nuevo pedido
           </Link>
-        )}
+        </div>
       </div>
 
       <OrderFilters query={query} onSearch={search} onFilter={filter} />
@@ -164,17 +166,7 @@ export function OrdersPage() {
         className="rounded-panel"
       >
         {orders.isError && data && (
-          <div
-            role="alert"
-            className="motion-enter border-line border-l-tone-pending bg-surface rounded-panel mb-3 flex flex-wrap items-center gap-3 border border-l-4 p-3 pl-4 text-sm"
-          >
-            <Icon name="alert" className="text-tone-pending size-5" />
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">No se pudo actualizar</p>
-              <p className="text-muted">Se muestran los últimos datos cargados.</p>
-            </div>
-            {retryButton}
-          </div>
+          <StaleNotice busy={orders.isFetching} onRetry={() => void retry()} />
         )}
 
         {/* Otra consulta, otro contenido: la clave hace que entre con un fundido. */}
@@ -186,7 +178,7 @@ export function OrdersPage() {
               role="alert"
               icon="alert"
               title="No pudimos cargar los pedidos"
-              action={retryButton}
+              action={<RetryButton busy={orders.isFetching} onRetry={() => void retry()} />}
             >
               Revisa tu conexión y vuelve a intentarlo.
             </Notice>

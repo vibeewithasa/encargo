@@ -1,8 +1,8 @@
 # @encargo/shared
 
 Contratos Zod y reglas del pedido, para que la API y los formularios validen igual. Hoy los usan
-`apps/api` y `apps/web` (salud y listado). Las acciones, el listado y los errores de la API están en
-`src/orders/api.ts`.
+`apps/api` y `apps/web` (salud, listado, alta, edición y productos). Las acciones, el listado y los errores de la
+API están en `src/orders/api.ts`.
 
 ## Dos niveles de validación
 
@@ -102,6 +102,7 @@ Los totales no tienen ese tope. `knownSubtotalCents` (productos) y `knownShippin
 (envíos de entregas completadas) van por separado, y los envíos sin importe se cuentan en
 `unknownShippingCount`. El máximo posible sigue siendo un entero seguro.
 
-## Pendiente para los formularios
+## Desde los formularios
 
-- Los formularios tendrán que convertir un número o una fecha vacíos a `null`.
+- La web convierte lo escrito antes de validar (`apps/web/src/orders/form/values.ts`): una fecha vacía
+  es `null`; un precio solo es `null` si se marca como pendiente, y un número vacío no es válido.
