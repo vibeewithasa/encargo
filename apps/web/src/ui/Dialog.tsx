@@ -5,6 +5,38 @@
  */
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 
+/** Explicación de lo que va a pasar. */
+export const Note = ({ children }: { children: ReactNode }) => (
+  <p className="text-muted text-sm">{children}</p>
+);
+
+/** Salir sin hacer nada. Mientras se guarda no responde: se vería como si se hubiera cancelado. */
+export function CancelButton({
+  busy,
+  onClose,
+  autoFocus = false,
+  label = 'Cancelar',
+}: {
+  busy: boolean;
+  onClose: () => void;
+  autoFocus?: boolean;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="button"
+      data-autofocus={autoFocus || undefined}
+      aria-disabled={busy}
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
 export function Dialog({
   title,
   busy,

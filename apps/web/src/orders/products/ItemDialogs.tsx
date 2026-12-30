@@ -3,14 +3,12 @@ import {
   ORDER_STATUS_LABELS,
   type CreateItemInput,
   type ItemOperationInput,
-  type OrderActionInput,
   type OrderView,
   type UpdateItemInput,
 } from '@encargo/shared';
-import { useRef, type ReactNode } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { Dialog } from '../../ui/Dialog.tsx';
-import { ApiRequestError, useOrderAction } from '../api.ts';
+import { CancelButton, Dialog, Note } from '../../ui/Dialog.tsx';
+import { useOrderAction, useSubmitOnce } from '../api.ts';
 import { Choices, Field } from '../form/Field.tsx';
 import {
   addItemResolver,
@@ -34,62 +32,12 @@ export interface DialogProps {
   onDone: (message: string, focusItemId?: string) => void;
 }
 
-/** Un envío cada vez, sin reintentos automáticos: repetir una acción la aplicaría dos veces. */
-function useProductAction(orderId: string) {
-  const action = useOrderAction(orderId);
-  const sending = useRef(false);
-  const unanswered = action.error instanceof ApiRequestError && action.error.status === 0;
-  const doubt = unanswered
-    ? ' Antes de repetirlo, revisa el producto: puede que sí se haya guardado.'
-    : '';
-  return {
-    busy: action.isPending,
-    failure: action.error ? `${action.error.message}${doubt}` : undefined,
-    send(input: OrderActionInput, onSuccess: (saved: OrderView) => void) {
-      if (sending.current) return;
-      sending.current = true;
-      action.mutate(input, {
-        onSuccess,
-        onSettled: () => {
-          sending.current = false;
-        },
-      });
-    },
-  };
-}
-
-const Cancel = ({
-  busy,
-  onClose,
-  autoFocus = false,
-}: {
-  busy: boolean;
-  onClose: () => void;
-  autoFocus?: boolean;
-}) => (
-  <button
-    type="button"
-    className="button"
-    data-autofocus={autoFocus || undefined}
-    aria-disabled={busy}
-    onClick={() => {
-      if (!busy) onClose();
-    }}
-  >
-    Cancelar
-  </button>
-);
-
-const Note = ({ children }: { children: ReactNode }) => (
-  <p className="text-muted text-sm">{children}</p>
-);
-
 export function AddItemDialog({ order, onClose, onDone }: DialogProps) {
   const form = useForm<NewItemValues, unknown, { items: [CreateItemInput] }>({
     defaultValues: { items: [emptyItem()] },
     resolver: addItemResolver,
   });
-  const action = useProductAction(order.id);
+  const action = useSubmitOnce(useOrderAction(order.id));
   const invalid = Object.keys(form.formState.errors).length > 0;
 
   const send = ({ items: [input] }: { items: [CreateItemInput] }) =>
@@ -109,7 +57,7 @@ export function AddItemDialog({ order, onClose, onDone }: DialogProps) {
             invalid={invalid}
             failure={action.failure}
           >
-            <Cancel busy={action.busy} onClose={onClose} />
+            <CancelButton busy={action.busy} onClose={onClose} />
           </SubmitArea>
         </form>
       </FormProvider>
@@ -129,7 +77,7 @@ export function EditItemDialog({
     defaultValues: confirmingPrice ? { ...defaults, priceUnknown: false } : defaults,
     resolver: editItemResolver(item.id),
   });
-  const action = useProductAction(order.id);
+  const action = useSubmitOnce(useOrderAction(order.id));
   const { errors } = form.formState;
   const [priceUnknown, requested] = useWatch({
     control: form.control,
@@ -218,7 +166,7 @@ export function EditItemDialog({
           invalid={Object.keys(errors).length > 0}
           failure={action.failure}
         >
-          <Cancel busy={action.busy} onClose={onClose} />
+          <CancelButton busy={action.busy} onClose={onClose} />
         </SubmitArea>
       </form>
     </Dialog>
@@ -286,7 +234,7 @@ export function OperationDialog({
     },
     resolver: operationResolver(type, item.id),
   });
-  const action = useProductAction(order.id);
+  const action = useSubmitOnce(useOrderAction(order.id));
   const { errors } = form.formState;
   const [quantity, from, counterpart] = useWatch({
     control: form.control,
@@ -396,7 +344,7 @@ export function OperationDialog({
           failure={action.failure}
           danger={type === 'reject'}
         >
-          <Cancel busy={action.busy} onClose={onClose} />
+          <CancelButton busy={action.busy} onClose={onClose} />
         </SubmitArea>
       </form>
     </Dialog>
@@ -409,7 +357,7 @@ export function RemoveItemDialog({
   onClose,
   onDone,
 }: DialogProps & { item: ItemView }) {
-  const action = useProductAction(order.id);
+  const action = useSubmitOnce(useOrderAction(order.id));
   return (
     <Dialog title={`¿Quitar ${item.name}?`} busy={action.busy} onClose={onClose}>
       <form
@@ -433,7 +381,7 @@ export function RemoveItemDialog({
           danger
         >
           {/* El foco empieza en lo seguro. */}
-          <Cancel busy={action.busy} onClose={onClose} autoFocus />
+          <CancelButton busy={action.busy} onClose={onClose} autoFocus />
         </SubmitArea>
       </form>
     </Dialog>

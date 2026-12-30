@@ -6,9 +6,11 @@ import {
   type CreateOrderInput,
   type OrderActionInput,
   type OrderView,
+  type StatusChangeInput,
   type UpdateOrderInput,
 } from '@encargo/shared';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 
 const OFFLINE = 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
 const UNREADABLE = 'El servidor no pudo completar la solicitud. Inténtalo de nuevo.';
@@ -57,7 +59,7 @@ export const orderQueryOptions = (id: string) =>
   });
 
 /** Nunca reintenta solo: repetir un POST crearía otro pedido. */
-function useSaveOrder<Input>(method: 'POST' | 'PUT', url: string, readAgain?: string) {
+function useSaveOrder<Input>(method: 'POST' | 'PUT' | 'PATCH', url: string, readAgain?: string) {
   const client = useQueryClient();
   return useMutation({
     networkMode: 'always',
@@ -90,6 +92,33 @@ export const useCreateOrder = () => useSaveOrder<CreateOrderInput>('POST', '/api
 export const useUpdateOrder = (id: string) =>
   useSaveOrder<UpdateOrderInput>('PUT', `/api/orders/${encodeURIComponent(id)}`, id);
 
-/** Una operación sobre los productos. Cada una se guarda por su cuenta y nunca se repite sola. */
+/** Una operación sobre productos o entregas. Se guarda por su cuenta y nunca se repite sola. */
 export const useOrderAction = (id: string) =>
   useSaveOrder<OrderActionInput>('POST', `/api/orders/${encodeURIComponent(id)}/actions`, id);
+
+export const useStatusChange = (id: string) =>
+  useSaveOrder<StatusChangeInput>('PATCH', `/api/orders/${encodeURIComponent(id)}/status`, id);
+
+/** Un envío cada vez: repetir una acción la aplicaría dos veces. */
+export function useSubmitOnce<Input>(mutation: ReturnType<typeof useSaveOrder<Input>>) {
+  const sending = useRef(false);
+  const unanswered = mutation.error instanceof ApiRequestError && mutation.error.status === 0;
+  const doubt = unanswered
+    ? ' Antes de repetirlo, revisa el pedido: puede que sí se haya guardado.'
+    : '';
+  return {
+    busy: mutation.isPending,
+    failure: mutation.error ? `${mutation.error.message}${doubt}` : undefined,
+    reset: mutation.reset,
+    send(input: Input, onSuccess: (saved: OrderView) => void) {
+      if (sending.current) return;
+      sending.current = true;
+      mutation.mutate(input, {
+        onSuccess,
+        onSettled: () => {
+          sending.current = false;
+        },
+      });
+    },
+  };
+}

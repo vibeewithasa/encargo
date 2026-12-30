@@ -59,18 +59,21 @@ export function Choices<Value extends string>({
   labels,
   registration,
   error,
+  stacked = false,
 }: {
   legend: string;
   options: readonly Value[];
   labels: Record<Value, string>;
   registration: UseFormRegisterReturn;
   error?: string | undefined;
+  /** Una opción por fila, para etiquetas largas. */
+  stacked?: boolean;
 }) {
   const id = useId();
   return (
     <fieldset aria-describedby={error ? `${id}-error` : undefined}>
       <legend className="mb-1.5 text-sm font-semibold">{legend}</legend>
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex gap-2 ${stacked ? 'flex-col' : 'flex-wrap'}`}>
         {options.map((option) => (
           <label key={option} className="choice">
             <input type="radio" value={option} className="accent-accent" {...registration} />

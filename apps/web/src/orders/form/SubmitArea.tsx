@@ -10,6 +10,7 @@ export function SubmitArea({
   failure,
   success,
   danger = false,
+  sticky = false,
   children,
 }: {
   label: string;
@@ -20,10 +21,12 @@ export function SubmitArea({
   success?: string | undefined;
   /** La acción no se puede deshacer. */
   danger?: boolean;
+  /** En un diálogo largo, el botón y el fallo se quedan a la vista al desplazarse. */
+  sticky?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div className="mt-4 space-y-3">
+    <div className="mt-4 space-y-3" data-sticky={sticky || undefined}>
       {failure && !busy && (
         <div
           role="alert"

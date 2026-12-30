@@ -12,17 +12,26 @@ import type { GeneralValues } from './values.ts';
 
 export function Section({
   title,
+  titleId,
   action,
   children,
 }: {
   title: string;
+  /** Para poder llevar el foco al título tras una acción. */
+  titleId?: string;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="space-y-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-semibold">{title}</h2>
+        <h2
+          id={titleId}
+          tabIndex={titleId ? -1 : undefined}
+          className="font-display text-lg font-semibold"
+        >
+          {title}
+        </h2>
         {action}
       </div>
       {children}
