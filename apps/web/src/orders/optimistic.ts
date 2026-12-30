@@ -3,8 +3,9 @@
  * cachés enseñan una proyección, y aquí se guarda lo último que de verdad dijo el servidor para
  * volver a ello si falla.
  */
-import { changeOrderStatus, type OrderView } from '@encargo/shared';
+import { changeOrderStatus, type OrderStatus, type OrderView } from '@encargo/shared';
 import type { MutationFilters, QueryClient } from '@tanstack/react-query';
+import { readMark, writeMark } from './ready-mark.ts';
 
 export const orderKey = (id: string) => ['order', id] as const;
 /** Todas las escrituras de un pedido cuelgan de aquí. */
@@ -22,10 +23,10 @@ export interface ReadyChange {
   confirmed: OrderView | undefined;
   /** Las cachés enseñan «Listo» sin que el servidor lo haya dicho. */
   projecting: boolean;
+  /** Repite un envío del que no se supo el resultado: el anterior puede seguir en camino. */
+  retry: boolean;
   /** El envío falló y se está releyendo el pedido. */
   failed?: boolean;
-  /** No se supo el resultado ni se pudo releer el pedido: desde cuándo. */
-  unreadSince?: number;
 }
 
 /** El pedido como quedaría en «Listo», si estaba en preparación y el dominio lo admite. */
@@ -45,11 +46,32 @@ const lastReady = (client: QueryClient, id: string) =>
   client.getMutationCache().findAll({ mutationKey: readyKey(id) }).at(-1)?.state;
 
 /**
+ * Lo que una versión posterior al envío sí demuestra: se llegó a «Listo» (a «En reparto» solo se
+ * llega desde ahí), o el pedido ya no admite cambios de estado. Ver todavía el estado anterior no
+ * demuestra nada.
+ */
+const PROOF: readonly OrderStatus[] = [
+  'ready',
+  'out_for_delivery',
+  'partially_delivered',
+  'delivered',
+  'cancelled',
+];
+
+export function settle(order: OrderView) {
+  const since = readMark(order.id);
+  if (since !== null && order.updatedAt > since && PROOF.includes(order.status)) {
+    writeMark(order.id, null);
+  }
+}
+
+/**
  * Pasa por aquí todo lo que se lee del servidor. Una lectura hecha mientras se guarda puede traer
  * todavía el estado anterior: se anota como confirmada y se sigue enseñando la proyección.
  * `project` es falso en los listados filtrados por estado, que no admiten filas supuestas.
  */
 export function received(client: QueryClient, order: OrderView, project: boolean): OrderView {
+  settle(order);
   const change = lastReady(client, order.id)?.context as ReadyChange | undefined;
   if (!change?.projecting) return order;
   change.confirmed = newest(change.confirmed, order);
@@ -61,14 +83,13 @@ export function received(client: QueryClient, order: OrderView, project: boolean
  * quedó. Se consulta al enviar, no solo al pintar.
  */
 export function orderLock(client: QueryClient, id: string): 'saving' | 'unverified' | undefined {
-  const last = lastReady(client, id);
-  if (last?.status === 'pending') return 'saving';
-  const since = (last?.context as ReadyChange | undefined)?.unreadSince;
-  // Cualquier lectura posterior que sí llegue deshace la duda.
-  const readAt = client.getQueryState(orderKey(id))?.dataUpdatedAt ?? 0;
-  return since !== undefined && readAt <= since ? 'unverified' : undefined;
+  if (lastReady(client, id)?.status === 'pending') return 'saving';
+  return readMark(id) === null ? undefined : 'unverified';
 }
 
-/** «Listo» no se encola detrás de otra escritura: su efecto optimista llegaría antes de tiempo. */
+/**
+ * «Listo» no se encola detrás de otra escritura: su efecto optimista llegaría antes de tiempo. Con el
+ * resultado en duda sí se puede repetir: es la misma operación, no una incompatible.
+ */
 export const canMarkReady = (client: QueryClient, id: string) =>
-  client.isMutating({ mutationKey: writeKey(id) }) === 0 && orderLock(client, id) === undefined;
+  client.isMutating({ mutationKey: writeKey(id) }) === 0;

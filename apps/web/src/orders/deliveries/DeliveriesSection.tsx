@@ -78,29 +78,35 @@ function Prepared({
   const options = statusOptions(order);
   const delivered = order.deliveries.some(({ deliveredAt }) => deliveredAt !== null);
 
-  const stage = ({ status, label, done }: (typeof STAGES)[number]) =>
-    options[status] && (
-      <button
-        key={status}
-        type="button"
-        className="button"
-        aria-disabled={status === 'ready' ? writing || locked : change.busy || locked}
-        onClick={() => {
-          if (status === 'ready') {
-            if (writing || locked) return;
-            // El botón va a desaparecer: el foco pasa antes a algo que se queda.
-            document.getElementById(PREPARED_ID)?.focus();
-            return onReady();
-          }
-          change.send({ status }, () => {
-            onStage(done);
-            document.getElementById(PREPARED_ID)?.focus();
-          });
-        }}
-      >
-        {label}
-      </button>
+  const stage = ({ status, label, done }: (typeof STAGES)[number]) => {
+    // Solo «En preparación → Listo» es optimista; desde «En reparto» se espera la respuesta. Se
+    // puede repetir aunque su resultado anterior siga en duda.
+    const optimistic = status === 'ready' && order.status === 'preparing';
+    return (
+      options[status] && (
+        <button
+          key={status}
+          type="button"
+          className="button"
+          aria-disabled={optimistic ? writing : change.busy || locked}
+          onClick={() => {
+            if (optimistic) {
+              if (writing) return;
+              // El botón va a desaparecer: el foco pasa antes a algo que se queda.
+              document.getElementById(PREPARED_ID)?.focus();
+              return onReady();
+            }
+            change.send({ status }, () => {
+              onStage(done);
+              document.getElementById(PREPARED_ID)?.focus();
+            });
+          }}
+        >
+          {label}
+        </button>
+      )
     );
+  };
   const [ready, outForDelivery, preparing] = STAGES;
 
   return (
@@ -201,51 +207,58 @@ function preparationNote(order: OrderView) {
   return undefined;
 }
 
-/** Cómo va el último «Marcar como listo». No depende de que siga habiendo botón ni preparación. */
-function ReadyFailure({
-  order,
-  error,
-  unverified,
-  onCheck,
-}: {
-  order: OrderView;
-  error: Error;
-  unverified: boolean;
-  onCheck: () => void;
-}) {
-  const rejected = isRejection(error);
-  if (!rejected && !unverified && order.status === 'ready') {
+const ALERT =
+  'motion-enter border-line border-l-tone-danger rounded-control space-y-2 border border-l-4 p-3 text-sm';
+
+/** Un «Marcar como listo» que ya terminó mal. No depende de que siga habiendo botón ni preparación. */
+function ReadyFailure({ order, error, retry }: { order: OrderView; error: Error; retry: boolean }) {
+  // Sin un rechazo del primer envío, si ya no hay duda es porque se leyó que se había guardado. Al
+  // repetir, el rechazo puede deberse precisamente a eso.
+  if (!isRejection(error) || retry) {
     return (
       <p role="status" className="text-tone-success text-sm font-semibold">
-        No llegó la confirmación, pero el servidor muestra el pedido como Listo.
+        No llegó la confirmación, pero el servidor muestra el pedido como{' '}
+        {ORDER_STATUS_LABELS[order.status]}.
       </p>
     );
   }
   return (
-    <div
-      role="alert"
-      className="motion-enter border-line border-l-tone-danger rounded-control space-y-2 border border-l-4 p-3 text-sm"
-    >
-      <p className="text-tone-danger font-semibold">
-        {/* Sin comprobar no se repite el mensaje del fallo: invita a reintentar. */}
-        {unverified
-          ? 'No se pudo confirmar el estado.'
-          : `No se pudo cambiar el estado. ${error.message}`}
+    <div role="alert" className={ALERT}>
+      <p className="text-tone-danger font-semibold">No se pudo cambiar el estado. {error.message}</p>
+    </div>
+  );
+}
+
+/** No se sabe si «Listo» se guardó. Sigue a la vista, también tras recargar, hasta que se sepa. */
+function ReadyUncertain({
+  order,
+  rejection,
+  checked,
+  onCheck,
+}: {
+  order: OrderView;
+  rejection: string | undefined;
+  checked: string;
+  onCheck: () => void;
+}) {
+  const repeatable = order.status === 'preparing' && statusOptions(order).ready;
+  return (
+    <div role="alert" className={ALERT}>
+      <p className="text-tone-danger font-semibold">No se pudo confirmar el estado.</p>
+      <p>
+        No sabemos si el servidor guardó «Listo»: la petición podría seguir en camino. Las demás
+        acciones del pedido quedan en pausa.
       </p>
-      {unverified && (
-        <>
-          <p>
-            No sabemos si el servidor llegó a guardarlo. Revisa tu conexión y compruébalo antes de
-            repetirlo.
-          </p>
-          <button type="button" className="button" onClick={onCheck}>
-            Comprobar estado
-          </button>
-        </>
-      )}
-      {!rejected && !unverified && (
-        <p className="text-muted">El estado que ves se ha vuelto a leer del servidor.</p>
-      )}
+      <p>
+        {repeatable
+          ? 'Comprueba el estado o vuelve a marcarlo como listo.'
+          : 'Ahora no se puede repetir. Si al comprobar sigue la duda, la pausa dura hasta cerrar la pestaña.'}
+      </p>
+      {rejection && <p>El último intento fue rechazado: {rejection}</p>}
+      {checked && <p className="font-semibold">{checked}</p>}
+      <button type="button" className="button" onClick={onCheck}>
+        Comprobar estado
+      </button>
     </div>
   );
 }
@@ -300,6 +313,8 @@ export function DeliveriesSection({
   const { lock } = useOrderWrites(order.id);
   const locked = Boolean(lock);
   const client = useQueryClient();
+  /** Qué dijo la última comprobación que no resolvió la duda. */
+  const [checked, setChecked] = useState('');
 
   let progress: string | undefined;
   if (ready.last?.status === 'pending') {
@@ -309,17 +324,29 @@ export function DeliveriesSection({
   }
   let outcome = notice;
   const saved = ready.last?.status === 'success' ? ready.last.data?.status : undefined;
-  if (saved && saved === order.status) {
-    outcome =
-      saved === 'ready'
-        ? 'Pedido marcado como listo.'
-        : `El servidor dejó el pedido en ${ORDER_STATUS_LABELS[saved]}.`;
+  if (saved) {
+    const now = ORDER_STATUS_LABELS[order.status];
+    if (saved !== order.status) outcome = `El pedido cambió después: ahora está en ${now}.`;
+    else if (saved === 'ready') outcome = 'Pedido marcado como listo.';
+    else outcome = `El servidor dejó el pedido en ${now}.`;
   }
+  const rejection =
+    ready.last?.error && isRejection(ready.last.error) ? ready.last.error.message : undefined;
 
   async function check() {
+    setChecked('');
     await client.refetchQueries({ queryKey: orderKey(order.id) });
+    const read = client.getQueryState<OrderView>(orderKey(order.id));
+    if (!read?.data || read.status === 'error') return setChecked('No se pudo leer el pedido.');
+    const label = ORDER_STATUS_LABELS[read.data.status];
+    if (orderLock(client, order.id)) {
+      return setChecked(
+        `El servidor muestra «${label}». Eso no demuestra que la petición haya terminado.`,
+      );
+    }
+    ready.dismiss();
+    setNotice(`Estado comprobado: el pedido está en ${label}.`);
     // El botón desaparece al resolverse la duda: el foco pasa a algo que se queda.
-    if (orderLock(client, order.id)) return;
     (document.getElementById(PREPARED_ID) ?? document.getElementById(TITLE_ID))?.focus();
   }
 
@@ -399,13 +426,22 @@ export function DeliveriesSection({
           outcome && <span className="text-tone-success">{outcome}</span>
         )}
       </p>
-      {ready.last?.status === 'error' && ready.last.error && (
-        <ReadyFailure
+      {lock === 'unverified' ? (
+        <ReadyUncertain
           order={order}
-          error={ready.last.error}
-          unverified={lock === 'unverified'}
+          rejection={rejection}
+          checked={checked}
           onCheck={() => void check()}
         />
+      ) : (
+        ready.last?.status === 'error' &&
+        ready.last.error && (
+          <ReadyFailure
+            order={order}
+            error={ready.last.error}
+            retry={ready.last.context?.retry ?? false}
+          />
+        )
       )}
       {note && <p className="text-muted text-sm">{note}</p>}
       {prepared && !closed && (
@@ -415,6 +451,7 @@ export function DeliveriesSection({
           onPick={(action) => pick({ action, delivery: prepared })}
           onReady={() => {
             setNotice('');
+            setChecked('');
             ready.markReady();
           }}
           onStage={(message) => {

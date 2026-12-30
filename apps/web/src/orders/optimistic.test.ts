@@ -16,10 +16,11 @@ import {
   type OrderView,
 } from '@encargo/shared';
 import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderQueryOptions, readyMutationOptions } from './api.ts';
 import { canMarkReady, orderLock, projectReady, writeKey } from './optimistic.ts';
 import { ordersQueryOptions } from './query.ts';
+import { readMark } from './ready-mark.ts';
 
 let ids = 0;
 let tick = 0;
@@ -120,6 +121,17 @@ const LIST = /\/api\/orders(\?|$)/;
 const rejection = {
   error: { code: 'INVALID_STATUS_CHANGE', message: 'El pedido no puede pasar a ese estado.' },
 };
+
+/** El sessionStorage de la pestaña: sobrevive a un cliente nuevo, como a una recarga. */
+let stored = new Map<string, string>();
+beforeEach(() => {
+  stored = new Map();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  });
+});
 
 const clients: QueryClient[] = [];
 afterEach(() => {
@@ -229,7 +241,46 @@ describe('marcar como listo', () => {
     expect(orderLock(t.client, t.id)).toBeUndefined();
   });
 
-  it('sin respuesta ni relectura no deja repetir hasta que una lectura llegue', async () => {
+  /** Envía, pierde la respuesta y relee lo que se le diga. */
+  async function lose(t: ReturnType<typeof setup>, reread: OrderView) {
+    const result = t.markReady();
+    (await t.api.next('PATCH', PATCH)).fail();
+    (await t.api.next('GET', DETAIL)).respond(reread);
+    await result;
+  }
+
+  const read = async (t: ReturnType<typeof setup>, client: QueryClient, answer: OrderView) => {
+    const fetched = client.fetchQuery({ ...orderQueryOptions(t.id), staleTime: 0 });
+    (await t.api.next('GET', DETAIL)).respond(answer);
+    return fetched;
+  };
+
+  it('ver todavía el estado anterior no demuestra nada; ver «Listo» sí', async () => {
+    const t = setup();
+    // La respuesta se pierde antes de que el servidor termine de guardar.
+    await lose(t, t.before);
+    expect(t.detail()).toEqual(t.before);
+    expect(orderLock(t.client, t.id)).toBe('unverified');
+
+    await read(t, t.client, t.before);
+    expect(orderLock(t.client, t.id)).toBe('unverified');
+
+    await read(t, t.client, view(ready(t.order)));
+    expect(orderLock(t.client, t.id)).toBeUndefined();
+    expect(readMark(t.id)).toBeNull();
+  });
+
+  it('leer «En reparto» demuestra que se llegó a «Listo»', async () => {
+    const t = setup();
+    await lose(t, t.before);
+
+    // El servidor de mentira responde con un pedido ya enviado a reparto.
+    const later = view(ready(t.order));
+    await read(t, t.client, { ...later, status: 'out_for_delivery' });
+    expect(orderLock(t.client, t.id)).toBeUndefined();
+  });
+
+  it('sin respuesta ni relectura la duda se queda', async () => {
     const t = setup();
     const result = t.markReady();
     (await t.api.next('PATCH', PATCH)).fail();
@@ -239,13 +290,77 @@ describe('marcar como listo', () => {
 
     expect(t.detail()).toEqual(t.before);
     expect(orderLock(t.client, t.id)).toBe('unverified');
-    expect(canMarkReady(t.client, t.id)).toBe(false);
+  });
 
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const read = t.client.fetchQuery({ ...orderQueryOptions(t.id), staleTime: 0 });
-    (await t.api.next('GET', DETAIL)).respond(t.before);
-    await read;
+  it('tras recargar con el envío pendiente sigue en duda hasta tener pruebas', async () => {
+    const t = setup();
+    void t.markReady();
+    await t.api.next('PATCH', PATCH);
+    expect([...stored]).toEqual([[`encargo:ready:${t.id}`, t.before.updatedAt]]);
+
+    // La recarga: otro cliente, sin caché ni mutaciones, y el mismo sessionStorage.
+    const reloaded = new QueryClient();
+    clients.push(reloaded);
+    expect(orderLock(reloaded, t.id)).toBe('unverified');
+    await read(t, reloaded, t.before);
+    expect(orderLock(reloaded, t.id)).toBe('unverified');
+
+    await read(t, reloaded, view(ready(t.order)));
+    expect(orderLock(reloaded, t.id)).toBeUndefined();
+  });
+
+  it('se puede repetir «Listo», y su confirmación resuelve la duda', async () => {
+    const t = setup();
+    // La petición nunca llegó al servidor.
+    await lose(t, t.before);
+    expect(canMarkReady(t.client, t.id)).toBe(true);
+
+    const result = t.markReady();
+    const patch = await t.api.next('PATCH', PATCH);
+    expect(t.detail()?.status).toBe('ready');
+    patch.respond(view(ready(t.order)));
+    await result;
     expect(orderLock(t.client, t.id)).toBeUndefined();
+  });
+
+  it('el rechazo de una repetición no resuelve el envío anterior', async () => {
+    const t = setup();
+    await lose(t, t.before);
+
+    const result = t.markReady();
+    (await t.api.next('PATCH', PATCH)).respond(rejection, 409);
+    (await t.api.next('GET', DETAIL)).respond(t.before);
+    await result;
+    expect(orderLock(t.client, t.id)).toBe('unverified');
+  });
+
+  it('una respuesta tardía no pisa una versión más nueva, ni si falla la relectura', async () => {
+    const t = setup([ALL, PREPARING]);
+    const observer = new QueryObserver(t.client, {
+      ...orderQueryOptions(t.id),
+      refetchOnMount: false,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const result = t.markReady();
+    const patch = await t.api.next('PATCH', PATCH);
+
+    // El servidor guardó «Listo», su respuesta se retrasa y otra operación lo devuelve a preparación.
+    const saved = ready(t.order);
+    const back = view(done(changeOrderStatus(saved, { status: 'preparing' }, context())));
+    const list = t.client.fetchQuery(ordersQueryOptions(ALL));
+    (await t.api.next('GET', LIST)).respond(pageOf(back));
+    await list;
+    patch.respond(view(saved));
+    (await t.api.next('GET', DETAIL)).fail();
+    (await t.api.next('GET', DETAIL)).fail();
+    await result;
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+
+    expect(t.detail()).toEqual(back);
+    expect(t.list(ALL)).toEqual(pageOf(back));
+    expect(t.list(PREPARING)).toEqual(pageOf(t.before));
+    expect(orderLock(t.client, t.id)).toBeUndefined();
+    unsubscribe();
   });
 
   it('una lectura anterior que llega tarde no pisa la proyección', async () => {

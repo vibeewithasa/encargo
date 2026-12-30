@@ -23,7 +23,7 @@ import {
   type QueryFilters,
   type UseMutationResult,
 } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import {
   canMarkReady,
   newest,
@@ -32,9 +32,11 @@ import {
   projectReady,
   readyKey,
   received,
+  settle,
   writeKey,
   type ReadyChange,
 } from './optimistic.ts';
+import { readMark, subscribeMarks, writeMark } from './ready-mark.ts';
 
 const OFFLINE = 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
 const UNREADABLE = 'El servidor no pudo completar la solicitud. Inténtalo de nuevo.';
@@ -171,6 +173,7 @@ export const readyMutationOptions = (client: QueryClient, id: string) =>
     networkMode: 'always',
     mutationFn: () => send('PATCH', statusUrl(id), { status: 'ready' } satisfies StatusChangeInput),
     onMutate: async (): Promise<ReadyChange> => {
+      const retry = readMark(id) !== null;
       await stopReading(client, id);
       const rows = client
         .getQueriesData<OrderPage>({ queryKey: ['orders'] })
@@ -179,33 +182,38 @@ export const readyMutationOptions = (client: QueryClient, id: string) =>
       for (const row of rows) confirmed = newest(row, confirmed ?? row);
       const projecting = confirmed !== undefined && projectReady(confirmed) !== confirmed;
       if (projecting) patchCached(client, id, projectReady);
-      return { confirmed, projecting };
+      // Antes de enviar: si la pestaña se recarga, la duda tiene que seguir ahí.
+      if (!retry) writeMark(id, confirmed?.updatedAt ?? '');
+      return { confirmed, projecting, retry };
     },
     onSuccess: async (order, _input, change) => {
       change.projecting = false;
       await stopReading(client, id);
-      patchCached(client, id, (cached) => newest(cached, order));
+      // La respuesta puede llegar después de una versión más nueva ya leída: no la pisa.
+      const latest = newest(change.confirmed, order);
+      patchCached(client, id, (cached) => newest(cached, latest));
+      if (change.retry) settle(latest);
+      else writeMark(id, null);
     },
-    onError: async (_error, _input, change) => {
+    onError: async (error, _input, change) => {
       if (!change) return;
       change.failed = true;
       change.projecting = false;
       await stopReading(client, id);
       const { confirmed } = change;
       if (confirmed) patchCached(client, id, (cached) => newest(cached, confirmed));
+      // Un rechazo dice que este envío terminó; no dice nada de uno anterior sin respuesta.
+      if (!change.retry && isRejection(error)) writeMark(id, null);
     },
-    onSettled: async (_order, error, _input, change) => {
+    onSettled: async (_order, error) => {
       void client.invalidateQueries({ queryKey: ['orders'] });
       if (!error) {
         void client.invalidateQueries({ queryKey: orderKey(id) });
         return;
       }
-      // Lo restaurado es provisional hasta releer: la mutación sigue pendiente mientras tanto.
-      try {
-        await client.fetchQuery({ ...orderQueryOptions(id), staleTime: 0 });
-      } catch {
-        if (change && !isRejection(error)) change.unreadSince = Date.now();
-      }
+      // Lo restaurado es provisional hasta releer: la mutación sigue pendiente mientras tanto. Si la
+      // lectura falla, la marca decide qué queda en pausa.
+      await client.prefetchQuery({ ...orderQueryOptions(id), staleTime: 0 });
     },
   });
 
@@ -239,6 +247,8 @@ export function useMarkReady(id: string) {
 /** Estado de escritura de un pedido, para pintar: `writing` es cualquiera en curso. */
 export function useOrderWrites(id: string) {
   const client = useQueryClient();
+  // La marca puede quitarse por una lectura que no cambie nada más en pantalla.
+  useSyncExternalStore(subscribeMarks, () => readMark(id));
   const writing = useIsMutating({ mutationKey: writeKey(id) }) > 0;
   return { writing, lock: orderLock(client, id) };
 }
