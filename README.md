@@ -225,14 +225,21 @@ Comprobado en las DevTools de Chromium 161; en otras versiones los nombres puede
 
 #### Resultado incierto y recuperación
 
-Un rechazo (4xx) confirma que no se guardó nada. Con un 500, sin conexión o con la respuesta perdida
-no se sabe, así que la pantalla vuelve a leer el pedido:
+Un rechazo (4xx) confirma que **esa solicitud** no guardó nada, pero no permite saber por sí solo qué
+pasó con una anterior que quedó sin confirmar: si lo rechazado es un reintento, la duda y la pausa
+siguen, salvo que al releer se vea que el pedido ya llegó a «Listo».
+
+Con un 500, sin conexión o con la respuesta perdida no se sabe, así que la pantalla vuelve a leer el
+pedido:
 
 - Si ya está en «Listo», se muestra así.
 - Si no, queda «No se pudo confirmar el estado» y las demás acciones del pedido en pausa, porque la
   petición podría seguir en camino.
-- Se sale volviendo a pulsar **Marcar como listo**, o con **Comprobar estado** y después
-  **Continuar sin confirmar**, que pide confirmación y no envía nada.
+- Mientras **Marcar como listo** siga disponible, se puede volver a pulsar; la pausa se quita si el
+  servidor lo confirma.
+- **Comprobar estado** vuelve a leer el pedido. Si eso no resuelve la duda, aparece **Continuar sin
+  confirmar**, que pide confirmación y no envía nada. La solicitud anterior todavía podría aplicarse
+  después.
 
 Deshacer el estado visible **no revierte nada en PostgreSQL**: si el servidor llegó a guardar, eso es
 lo que queda y lo que se mostrará al volver a leer.

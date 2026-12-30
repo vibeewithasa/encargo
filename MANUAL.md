@@ -223,8 +223,10 @@ sobre un dato dudoso.
 
 1. Cuando vuelva la conexión, pulsa **Comprobar estado**. Si se guardó, el pedido aparece como
    **Listo** y puedes seguir.
-2. Si sigue en preparación, puedes pulsar otra vez **Marcar como listo**.
-3. Si aun así no se resuelve, pulsa **Continuar sin confirmar**, que aparece después de comprobar.
+2. Si sigue en preparación y el botón **Marcar como listo** continúa disponible, puedes pulsarlo otra
+   vez.
+3. Si el botón ya no está disponible, o pulsarlo no lo resuelve, pulsa **Comprobar estado** y, si el
+   aviso sigue, **Continuar sin confirmar**, que aparece después de comprobar.
 
 ![Aviso de estado sin confirmar, con los botones Comprobar estado y Continuar sin confirmar](docs/manual/12-estado-sin-confirmar.png)
 
