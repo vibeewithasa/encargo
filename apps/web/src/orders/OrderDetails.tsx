@@ -1,57 +1,14 @@
-/** Lo que hay en un pedido registrado: productos, importes y entregas. Las entregas solo se leen. */
+/** Lo que hay en un pedido registrado: productos, importes y entregas. */
 import {
   DELIVERY_PREFERENCE_LABELS,
   FULFILLMENT_MODE_LABELS,
-  PAYMENT_AGREEMENT_LABELS,
   type OrderView,
 } from '@encargo/shared';
+import { DeliveriesSection } from './deliveries/DeliveriesSection.tsx';
 import { Section } from './form/GeneralFields.tsx';
-import { formatDay, formatMoney, formatTime, summarizeShipping } from './format.ts';
+import { summarizeShipping } from './format.ts';
 import { ProductList } from './products/ProductList.tsx';
 import { Summary } from './Summary.tsx';
-
-function Deliveries({ order }: { order: OrderView }) {
-  const names = new Map(order.items.map((item) => [item.id, item.name]));
-  const local = order.fulfillmentMode === 'local_delivery';
-  return (
-    <Section title="Entregas">
-      <ul aria-label="Entregas del pedido" className="divide-line divide-y">
-        {order.deliveries.map((delivery) => (
-          <li key={delivery.id} className="space-y-1 py-3 text-sm first:pt-0 last:pb-0">
-            <p className="font-semibold">
-              {delivery.deliveredAt === null
-                ? 'En preparación'
-                : `Entregada el ${formatDay(delivery.deliveredAt)}, ${formatTime(delivery.deliveredAt)}`}
-            </p>
-            <ul>
-              {delivery.items.map((line) => (
-                <li key={line.orderItemId} className="wrap-anywhere">
-                  {names.get(line.orderItemId)}{' '}
-                  <span className="text-muted tabular-nums">× {line.quantity}</span>
-                </li>
-              ))}
-            </ul>
-            {local && (
-              <div className="text-muted">
-                {delivery.deliveryAddress && (
-                  <p className="wrap-anywhere">{delivery.deliveryAddress}</p>
-                )}
-                <p>
-                  {delivery.shippingCostCents === null
-                    ? 'Envío sin importe'
-                    : `Envío ${formatMoney(delivery.shippingCostCents)}`}
-                </p>
-                {delivery.paymentAgreement && (
-                  <p>{PAYMENT_AGREEMENT_LABELS[delivery.paymentAgreement]}</p>
-                )}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
 
 export function OrderDetails({
   order,
@@ -70,7 +27,7 @@ export function OrderDetails({
         <Summary order={order} />
         {shipping && <p className="text-muted text-sm">{shipping}, aparte del subtotal.</p>}
       </Section>
-      {order.deliveries.length > 0 && <Deliveries order={order} />}
+      <DeliveriesSection order={order} closed={closed} unsaved={unsaved} />
     </div>
   );
 }
