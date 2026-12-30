@@ -143,7 +143,7 @@ entregadas al confirmar, y una entrega completada ya no cambia.
 | Editar entrega | `update_prepared_delivery` | Hay una preparada |
 | Descartar entrega | `discard_prepared_delivery` | Hay una preparada |
 | Confirmar entrega | `confirm_delivery` | Nada lo impide; si algo falta, se enumera |
-| Marcar como listo | `PATCH …/status`: `ready` | En preparación, antes de la primera entrega |
+| Marcar como listo | `PATCH …/status`: `ready` | En preparación o En reparto, antes de la primera entrega |
 | Iniciar reparto | `out_for_delivery` | Listo, solo reparto local |
 | Volver a preparación | `preparing` | Listo o En reparto |
 | Cancelar pedido | `cancelled` | Sin entregas y sin preparación |
@@ -159,6 +159,95 @@ entregadas al confirmar, y una entrega completada ya no cambia.
 Ver el fallo y la conservación de lo escrito: con la web abierta, detener la API (o bloquear
 `/api/orders/*/actions` en las herramientas del navegador) e intentar preparar una entrega. La prueba
 `orders-deliveries.spec.ts` lo automatiza.
+
+### Actualización optimista: «Marcar como listo»
+
+Es la única: solo el paso de **En preparación** a **Listo**. Las demás acciones esperan la respuesta,
+también «Marcar como listo» desde **En reparto**.
+
+- Al pulsar, el estado cambia a «Listo» y aparece «Guardando estado…». En el listado también, salvo
+  con un filtro de estado: ahí se deja lo último confirmado y se avisa de que se actualizará.
+- Hasta terminar no sale otra escritura del mismo pedido desde esa pestaña. El formulario se puede
+  seguir escribiendo.
+- Si la API confirma, queda lo que responda y se muestra «Pedido marcado como listo.»
+- Si la API rechaza el cambio (4xx), vuelve el estado anterior, se muestra el motivo y se relee el
+  pedido.
+- Si no se sabe qué pasó (respuesta perdida, sin conexión o error 500), se relee el pedido. Si ya
+  está en «Listo», se muestra así: deshacer en pantalla no deshace nada en PostgreSQL.
+- Si no, queda «No se pudo confirmar el estado» y las demás escrituras del pedido en pausa, también
+  tras recargar la pestaña. Leer todavía «En preparación» no basta, porque la petición puede seguir en
+  camino. La pausa termina cuando una versión posterior al envío muestra que se llegó a «Listo»
+  («Comprobar estado»), o cuando se confirma una repetición de «Marcar como listo».
+- Una respuesta que llega tarde no pisa una versión más reciente ya leída.
+- Nada se reintenta solo: ni el cambio ni ninguna otra escritura.
+
+#### Continuar sin confirmar
+
+Hay dudas que no se resuelven solas: la petición nunca llegó y «Listo» ya no se puede repetir, o la
+API rechaza la repetición. Para que el pedido no quede detenido hasta cerrar la pestaña, después de
+«Comprobar estado» aparece **Continuar sin confirmar**.
+
+- Solo se ofrece si esa comprobación, una petición nueva a la API para ese pedido, salió bien y aun
+  así no se sabe el resultado. Sin conexión, o con el envío todavía en curso, no aparece.
+- Pide confirmación y lo comprueba de nuevo al aceptar. Cancelar conserva la pausa.
+- Solo quita la marca de ese pedido en esa pestaña. No envía ni reintenta nada.
+- No demuestra que la solicitud anterior haya terminado: el servidor aún podría aplicarla. El
+  servidor sigue decidiendo el estado real y qué cambios admite.
+
+#### Provocar el fallo a mano
+
+Con el detalle de un pedido en preparación abierto y las herramientas del navegador (F12).
+
+**Fallo de comunicación** (la petición no llega a la API). En Network, bloquear el patrón
+`*/api/orders/*/status` («Request blocking») y pulsar «Marcar como listo»: «Listo» se deshace casi al
+instante y queda «No se pudo confirmar el estado», con las demás acciones en pausa. Con Network en
+«Offline» ocurre lo mismo. Para salir: quitar el bloqueo y volver a pulsar «Marcar como listo», o
+pulsar «Comprobar estado» y después «Continuar sin confirmar».
+
+**Rechazo del servidor** (la API responde 409). Hace falta un pedido con entrega parcial que pida dos
+unidades, las dos **disponibles**, y con **solo una** en la entrega preparada. Sin recargar la página,
+cambiar la preferencia a entrega completa por detrás, desde la consola:
+
+```js
+const url = `/api/orders/${location.pathname.split('/')[2]}`;
+const o = await (await fetch(url)).json();
+const put = await fetch(url, {
+  method: 'PUT',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({
+    customerName: o.customerName,
+    customerPhone: o.customerPhone,
+    fulfillmentMode: o.fulfillmentMode,
+    deliveryPreference: 'complete',
+    deliveryAddress: o.deliveryAddress,
+    notes: o.notes,
+  }),
+});
+console.log(put.status, await put.json());
+```
+
+La última línea debe mostrar **200** y el pedido con `deliveryPreference: 'complete'`. Con otro código
+no hay que seguir: el cambio no se guardó (un 409 aquí suele indicar unidades pendientes o por
+llegar). Después, pulsar «Marcar como listo»: la pantalla todavía lo ofrece, la API responde que la
+entrega completa debe incluir todas las unidades y vuelve «En preparación».
+
+Para ver «Guardando estado…» sin fallo, limitar la red (Network, «3G»).
+
+#### Pruebas
+
+```powershell
+corepack pnpm e2e orders-optimistic
+```
+
+```powershell
+corepack pnpm test optimistic
+```
+
+La primera usa la API y PostgreSQL reales. «rechazo real de la API: deshace, avisa y se recupera con
+el teclado» es la que demuestra un rechazo HTTP de verdad: retiene el `PATCH` y, **solo dentro de la
+prueba**, cambia su cuerpo de `ready` a `out_for_delivery` para que el dominio lo rechace con un 409.
+La del 500 es una respuesta simulada por Playwright, no una caída de PostgreSQL. La segunda orden
+prueba las cachés: lecturas tardías, restauración y bloqueo.
 
 ### Esperas y errores
 
@@ -290,7 +379,17 @@ compose.yaml     PostgreSQL 18
 ## Limitaciones actuales
 
 - No hay autenticación.
-- Todavía no hay actualización optimista: cada cambio espera la respuesta de la API.
+- Solo «Marcar como listo» es optimista. Su pausa vale para una pestaña: ante cambios de otra
+  pestaña o persona decide la API.
+- Las peticiones no tienen tiempo límite propio: si el servidor no responde, «Guardando estado…»
+  dura hasta que el navegador desiste.
+- La marca de «estado sin confirmar» vive en `sessionStorage`: sobrevive a recargar, pero no a cerrar
+  la pestaña, y otra pestaña no la ve. Si el navegador no deja usarlo, solo dura hasta recargar.
+- Ver «Listo» demuestra que se llegó a ese estado, no que aquella petición haya terminado: una muy
+  retrasada aún podría aplicarse si entretanto el pedido volvió a preparación. Sin versiones ni
+  idempotencia en la API no se puede saber.
+- «Continuar sin confirmar» es una decisión de quien atiende, no una garantía: la solicitud anterior
+  aún podría llegar a aplicarse.
 - No se registran pagos, cobros ni repartidores: el acuerdo de pago es solo informativo.
 - Las ediciones no llevan control de versión: si dos personas editan los mismos datos generales, gana
   el último guardado.

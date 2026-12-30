@@ -351,3 +351,28 @@ export function CancelOrderDialog({
     </Dialog>
   );
 }
+
+/** Soltar a mano la pausa de un pedido cuyo «Listo» quedó sin confirmar. No envía nada. */
+export function ResumeOrderDialog({
+  onClose,
+  onConfirm,
+}: {
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog title="¿Continuar gestionando el pedido?" busy={false} onClose={onClose}>
+      <Note>
+        No pudimos confirmar el resultado de la solicitud anterior. Es posible que el servidor todavía
+        la esté procesando y que el pedido pase a «Listo» más tarde. Si continúas, revisa su estado
+        antes de hacer otros cambios.
+      </Note>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" className="button button-primary" onClick={onConfirm}>
+          Continuar
+        </button>
+        <CancelButton busy={false} onClose={onClose} autoFocus />
+      </div>
+    </Dialog>
+  );
+}

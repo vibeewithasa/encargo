@@ -5,6 +5,7 @@
 import { MAX_ITEMS, type OrderView } from '@encargo/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon.tsx';
+import { useOrderWrites } from '../api.ts';
 import { Section } from '../form/GeneralFields.tsx';
 import type { OperationType } from '../form/item-values.ts';
 import { formatDate, formatMoney, isOverdue, localDate } from '../format.ts';
@@ -36,10 +37,12 @@ const ADD_ID = 'add-product';
 function ItemActions({
   order,
   item,
+  locked,
   onPick,
 }: {
   order: OrderView;
   item: ItemView;
+  locked: boolean;
   onPick: (action: ItemAction) => void;
 }) {
   const { rejectable, availability, canRemove, delivered } = itemLimits(order, item);
@@ -50,6 +53,7 @@ function ItemActions({
       className={className}
       // Empieza por el texto visible y dice de qué línea es.
       aria-label={`${label}: ${item.name}`}
+      aria-disabled={locked}
       onClick={() => onPick(action)}
     >
       {label}
@@ -97,6 +101,7 @@ export function ProductList({
   const [open, setOpen] = useState<Open>();
   const [notice, setNotice] = useState('');
   const focusNext = useRef<string>(undefined);
+  const locked = Boolean(useOrderWrites(order.id).lock);
   const today = localDate();
 
   // Tras guardar, el botón usado puede haber desaparecido: el foco va a la línea afectada. Se hace
@@ -110,6 +115,7 @@ export function ProductList({
   }, [open]);
 
   const pick = (next: Open) => {
+    if (locked) return;
     setNotice('');
     setOpen(next);
   };
@@ -150,6 +156,7 @@ export function ProductList({
             id={ADD_ID}
             type="button"
             className="button"
+            aria-disabled={locked}
             onClick={() => pick({ action: 'add' })}
           >
             Agregar producto
@@ -204,6 +211,7 @@ export function ProductList({
                 <ItemActions
                   order={order}
                   item={item}
+                  locked={locked}
                   onPick={(action) => pick({ action, item })}
                 />
               )}

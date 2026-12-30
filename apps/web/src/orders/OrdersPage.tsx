@@ -1,10 +1,11 @@
 import { PAGE_SIZE, type OrderListQuery, type OrderPage } from '@encargo/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Icon } from '../ui/Icon.tsx';
 import { Notice } from '../ui/Notice.tsx';
 import { RetryButton, StaleNotice } from '../ui/Retry.tsx';
+import { anyReady } from './optimistic.ts';
 import { OrderFilters } from './OrderFilters.tsx';
 import { OrderList } from './OrderList.tsx';
 import { OrderSkeleton } from './OrderSkeleton.tsx';
@@ -100,6 +101,11 @@ export function OrdersPage() {
     ? Math.min(Math.max(known.total - (query.page - 1) * PAGE_SIZE, 1), PAGE_SIZE)
     : UNKNOWN_ROWS;
   const loading = !data && !orders.isError;
+  const savingStatus = useIsMutating(anyReady) > 0;
+  // Con filtro de estado no se supone nada: se avisa de que la lista todavía no lo refleja.
+  const savingNote = query.status
+    ? 'Guardando el estado de un pedido. La lista se actualizará al terminar.'
+    : 'Guardando el estado de un pedido…';
 
   function search(q: string) {
     const previous = currentQuery();
@@ -122,6 +128,7 @@ export function OrdersPage() {
   // Una actualización en segundo plano no se anuncia: repetiría el mismo recuento sin motivo.
   let announcement = '';
   if (loading) announcement = 'Cargando pedidos…';
+  else if (savingStatus) announcement = savingNote;
   else if (data) announcement = `${count(data.total)} en el resultado.`;
 
   return (
@@ -131,6 +138,7 @@ export function OrdersPage() {
           <h1 className="font-display text-3xl font-bold tracking-tight">Pedidos</h1>
           <p className="text-muted mt-1 flex min-h-5 flex-wrap items-center gap-x-3 text-sm tabular-nums">
             {data ? summary(data) : loading && <span aria-hidden="true" className="skeleton h-3.5 w-48" />}
+            {data && savingStatus && <span aria-hidden="true">{savingNote}</span>}
             {data && orders.isFetching && !orders.isError && (
               <span aria-hidden="true" className="motion-delayed inline-flex items-center gap-1.5">
                 <span className="bg-accent size-1.5 rounded-full motion-safe:animate-pulse" />

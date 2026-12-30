@@ -1,5 +1,6 @@
 import { orderPageSchema, type OrderListQuery, type OrderPage } from '@encargo/shared';
 import { queryOptions } from '@tanstack/react-query';
+import { received } from './optimistic.ts';
 import { listSearch } from './search-params.ts';
 
 async function fetchOrders(query: OrderListQuery, signal: AbortSignal): Promise<OrderPage> {
@@ -18,7 +19,11 @@ const filtersOf = (query: OrderListQuery) => listSearch({ ...query, page: 1 });
 export const ordersQueryOptions = (query: OrderListQuery) =>
   queryOptions({
     queryKey: ['orders', query] as const,
-    queryFn: ({ signal }) => fetchOrders(query, signal),
+    queryFn: async ({ signal, client }) => {
+      const page = await fetchOrders(query, signal);
+      const project = query.status === undefined;
+      return { ...page, items: page.items.map((order) => received(client, order, project)) };
+    },
     // Al cambiar solo de página, la anterior sirve para el total de páginas, nunca como resultado:
     // llega marcada con `isPlaceholderData`. Con otros filtros no se hereda nada.
     placeholderData: (previous: OrderPage | undefined, previousQuery) => {

@@ -1,7 +1,7 @@
 import type { OrderView, UpdateOrderInput } from '@encargo/shared';
 import { useEffect, useRef } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import type { useUpdateOrder } from './api.ts';
+import { useOrderWrites, type useUpdateOrder } from './api.ts';
 import { CustomerSection, DeliverySection, NotesSection } from './form/GeneralFields.tsx';
 import { SubmitArea } from './form/SubmitArea.tsx';
 import { toGeneralValues, updateResolver, type GeneralValues } from './form/values.ts';
@@ -23,6 +23,7 @@ export function OrderEditForm({
     resolver: updateResolver(order),
   });
   const sending = useRef(false);
+  const { lock } = useOrderWrites(order.id);
   const delivered = order.deliveries.some((delivery) => delivery.deliveredAt !== null);
   // Se leen siempre: React Hook Form solo avisa de lo que se consultó al pintar.
   const { errors, isDirty } = form.formState;
@@ -39,7 +40,7 @@ export function OrderEditForm({
   }, [delivered, resetField]);
 
   function send(input: UpdateOrderInput) {
-    if (sending.current) return;
+    if (sending.current || save.blocked()) return;
     sending.current = true;
     const submitted = JSON.stringify(form.getValues());
     save.mutate(input, {
@@ -70,6 +71,7 @@ export function OrderEditForm({
             label="Guardar cambios"
             busyLabel="Guardando…"
             busy={save.isPending}
+            blocked={lock && 'Podrás guardar cuando se confirme el estado del pedido.'}
             invalid={Object.keys(errors).length > 0}
             failure={save.error?.message}
             success={save.isSuccess && !isDirty ? 'Cambios guardados.' : undefined}
